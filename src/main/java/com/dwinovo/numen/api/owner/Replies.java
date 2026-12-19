@@ -2,45 +2,31 @@ package com.dwinovo.numen.api.owner;
 
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.BiConsumer;
-import java.util.function.Consumer;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.IChatComponent;
 
 import com.dwinovo.numen.api.Constants;
 import com.dwinovo.numen.api.compat.McText;
+import com.dwinovo.numen.api.config.Authority;
+import com.dwinovo.numen.api.entity.Companions;
 import com.dwinovo.numen.api.network.NumenNetwork;
 import com.dwinovo.numen.api.network.payload.ConsentRequestPayload;
 import com.dwinovo.numen.api.network.payload.HelloAckPayload;
+import com.dwinovo.numen.api.network.payload.LibraryPayload;
 import com.dwinovo.numen.api.permission.ConsentDesk;
+import com.dwinovo.numen.api.platform.PlayerSessions;
+import com.dwinovo.numen.shaded.gson.JsonObject;
+import com.dwinovo.numen.shaded.gson.JsonParser;
 
 /**
- * 服务端对主人客户端的答复与推送。节点 1.3B 会通过钩子注入 {@code Libraries} 与 {@code Companions.syncRosterToOwner}。
+ * 服务端对主人客户端的答复与推送：握手、名册、库、征询。
+ * 线程：服务端主线程。
  */
 public final class Replies {
 
-    private static volatile BiConsumer<MinecraftServer, UUID> permissionSyncHook = (server, owner) -> {};
-    private static volatile BiConsumer<MinecraftServer, EntityPlayerMP> rosterSyncHook = (server, owner) -> {};
-    private static volatile Consumer<EntityPlayerMP> disconnectHook = player -> {
-        if (player.playerNetServerHandler != null) {
-            player.playerNetServerHandler.kickPlayerFromServer("Numen client protocol mismatch");
-        }
-    };
-
     private Replies() {}
-
-    public static void setPermissionSyncHook(BiConsumer<MinecraftServer, UUID> hook) {
-        permissionSyncHook = hook != null ? hook : (server, owner) -> {};
-    }
-
-    public static void setRosterSyncHook(BiConsumer<MinecraftServer, EntityPlayerMP> hook) {
-        rosterSyncHook = hook != null ? hook : (server, owner) -> {};
-    }
-
-    public static void setDisconnectHook(Consumer<EntityPlayerMP> hook) {
-        disconnectHook = hook != null ? hook : player -> {};
-    }
 
     public static void hello(EntityPlayerMP player, int protocol, Set<String> provided) {
         reported(player, protocol);
@@ -58,7 +44,9 @@ public final class Replies {
                 player.getUniqueID(),
                 protocol,
                 Presence.PROTOCOL);
-            disconnectHook.accept(player);
+            if (player.playerNetServerHandler != null) {
+                player.playerNetServerHandler.kickPlayerFromServer(PlayerSessions.clientRequired().getUnformattedText());
+            }
         }
     }
 
@@ -67,12 +55,51 @@ public final class Replies {
             return;
         }
         NumenNetwork.sendToPlayer(player, new HelloAckPayload());
-        rosterSyncHook.accept(player.mcServer, player);
+        Companions.syncRosterToOwner(player.mcServer, player);
         ConsentDesk.resendTo(player);
     }
 
+    public static void library(EntityPlayerMP player, String kind, String op, String json, long request) {
+        JsonObject body = new JsonObject();
+        try {
+            if (JsonParser.parseString(json) instanceof JsonObject parsed) {
+                body = parsed;
+            }
+        } catch (RuntimeException unreadable) {
+            // 读不懂的请求体当空，由各库按缺字段拒绝
+        }
+        MinecraftServer server = player.mcServer;
+        Libraries.Result result = Libraries.of(server).handle(player.getUniqueID(), Authority.isAdmin(player), kind, op, body);
+        NumenNetwork.sendToPlayer(
+            player,
+            new LibraryPayload(kind, result.entries(), result.problem() == null ? "" : result.problem(), request));
+        if (result.shared()) {
+            share(server, player, kind);
+        }
+    }
+
+    public static void share(MinecraftServer server, EntityPlayerMP except, String kind) {
+        Libraries libraries = Libraries.of(server);
+        for (EntityPlayerMP other : server.getConfigurationManager().playerEntityList) {
+            if (other != except && Presence.hasClient(other.getUniqueID())) {
+                NumenNetwork.sendToPlayer(
+                    other,
+                    new LibraryPayload(kind, libraries.view(other.getUniqueID(), Authority.isAdmin(other), kind), ""));
+            }
+        }
+    }
+
+    public static void pushTo(MinecraftServer server, UUID owner, String kind) {
+        EntityPlayerMP player = findPlayer(server, owner);
+        if (player != null && Presence.hasClient(owner)) {
+            NumenNetwork.sendToPlayer(
+                player,
+                new LibraryPayload(kind, Libraries.of(server).view(owner, Authority.isAdmin(player), kind), ""));
+        }
+    }
+
     public static void permission(MinecraftServer server, UUID owner) {
-        permissionSyncHook.accept(server, owner);
+        pushTo(server, owner, Libraries.PERMISSION);
     }
 
     public static void consent(EntityPlayerMP owner, String companion, ConsentRequestPayload request) {
@@ -81,13 +108,25 @@ public final class Replies {
         }
     }
 
-    public static void systemMessage(EntityPlayerMP owner, net.minecraft.util.IChatComponent message) {
+    public static void systemMessage(EntityPlayerMP owner, IChatComponent message) {
         if (owner != null && message != null) {
             owner.addChatMessage(message);
         }
     }
 
-    public static net.minecraft.util.IChatComponent empty() {
+    public static IChatComponent empty() {
         return McText.literal("");
+    }
+
+    private static EntityPlayerMP findPlayer(MinecraftServer server, UUID uuid) {
+        if (server == null || server.getConfigurationManager() == null || uuid == null) {
+            return null;
+        }
+        for (EntityPlayerMP p : server.getConfigurationManager().playerEntityList) {
+            if (uuid.equals(p.getUniqueID())) {
+                return p;
+            }
+        }
+        return null;
     }
 }

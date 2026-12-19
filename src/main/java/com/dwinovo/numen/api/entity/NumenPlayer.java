@@ -92,6 +92,7 @@ public final class NumenPlayer extends EntityPlayerMP {
 
     private String deathMessage;
     private String killedBy;
+    private String lastDamageName;
     private boolean sleepingLastTick;
     private boolean velocityUnannounced;
     private boolean hungerReported;
@@ -367,6 +368,8 @@ public final class NumenPlayer extends EntityPlayerMP {
             this.velocityUnannounced = true;
         }
         if (took) {
+            this.lastDamageName = source == null ? null
+                : source.getEntity() != null ? source.getEntity().getCommandSenderName() : source.getDamageType();
             Entity attacker = source != null ? source.getEntity() : null;
             if (attacker != null) {
                 this.hurtAttacker = McRegistries.entityId(attacker);
@@ -426,6 +429,10 @@ public final class NumenPlayer extends EntityPlayerMP {
 
     public String killedBy() {
         return this.killedBy;
+    }
+
+    public String lastDamageName() {
+        return this.lastDamageName;
     }
 
     @com.dwinovo.numen.api.Internal

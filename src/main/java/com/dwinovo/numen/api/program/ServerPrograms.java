@@ -14,6 +14,7 @@ import com.dwinovo.numen.api.Constants;
 import com.dwinovo.numen.api.Internal;
 import com.dwinovo.numen.api.agent.inbox.EventQueue;
 import com.dwinovo.numen.api.agent.loop.Program;
+import com.dwinovo.numen.api.agent.request.RuntimeState;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 import com.dwinovo.numen.api.event.NumenEvents;
 import com.dwinovo.numen.api.platform.ServerLifecycle;
@@ -28,9 +29,6 @@ import com.dwinovo.numen.script.ScriptCall;
  */
 @Internal
 public final class ServerPrograms {
-
-    /** 内置运行态视图，避免节点 1.3A 反向依赖 1.3B {@code RuntimeState}。 */
-    public record RunningProgram(String programId, String description, long sinceMs, int calls, String claimedTask) {}
 
     private static final class Running {
 
@@ -249,11 +247,11 @@ public final class ServerPrograms {
         }
     }
 
-    public static List<RunningProgram> view(UUID companion) {
+    public static List<RuntimeState.RunningProgram> view(UUID companion) {
         List<Running> mine = RUNNING.get(companion);
         return mine == null ? List.of()
             : mine.stream()
-                .map(r -> new RunningProgram(r.programId, r.description, r.startedMs, r.program.calls(),
+                .map(r -> new RuntimeState.RunningProgram(r.programId, r.description, r.startedMs, r.program.calls(),
                     r.claimedTask()))
                 .toList();
     }

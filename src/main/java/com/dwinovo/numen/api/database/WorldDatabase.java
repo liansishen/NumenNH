@@ -30,6 +30,7 @@ import com.dwinovo.numen.api.records.QueueBook;
 import com.dwinovo.numen.api.records.RosterBook;
 import com.dwinovo.numen.api.records.StreamBook;
 import com.dwinovo.numen.api.records.TimerBook;
+import com.dwinovo.numen.api.seat.LegacyConversations;
 import com.dwinovo.numen.api.social.Social;
 import com.dwinovo.numen.api.task.TimerLegacy;
 import com.dwinovo.numen.permission.PermissionBook;
@@ -57,6 +58,18 @@ public final class WorldDatabase {
     public static List<Schema> schemas(LegacySavedData legacy) {
         return List.of(
             StreamBook.schema(tx -> {}),
+            MemoryBook.SCHEMA,
+            QueueBook.SCHEMA,
+            RosterBook.schema(RosterLegacy.importFrom(legacy)),
+            TimerBook.schema(TimerLegacy.importFrom(legacy)),
+            PermissionBook.schema(PermissionLegacy.importFrom(legacy)),
+            Social.SCHEMA,
+            PeopleBook.SCHEMA);
+    }
+
+    public static List<Schema> schemas(LegacySavedData legacy, Path numenDir) {
+        return List.of(
+            StreamBook.schema(new LegacyConversations(legacy, numenDir)),
             MemoryBook.SCHEMA,
             QueueBook.SCHEMA,
             RosterBook.schema(RosterLegacy.importFrom(legacy)),
@@ -130,7 +143,8 @@ public final class WorldDatabase {
         Path file = homes.world().resolve(FILE);
         Path nativeDir = homes.server().dir().resolve(NATIVE_DIR);
         try {
-            Database database = openAt(file, nativeDir, schemas(LegacySavedData.of(server)), NumenIo.executor()).join();
+            Database database = openAt(file, nativeDir, schemas(LegacySavedData.of(server), homes.world()),
+                NumenIo.executor()).join();
             current = new Open(server, database);
         } catch (CompletionException e) {
             throw new IllegalStateException("Cannot open the world database " + file, e.getCause());

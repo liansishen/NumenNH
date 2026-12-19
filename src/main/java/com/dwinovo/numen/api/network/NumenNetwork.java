@@ -14,21 +14,43 @@ import com.dwinovo.numen.api.compat.ServerMainThread;
 import com.dwinovo.numen.api.compat.net.Payload;
 import com.dwinovo.numen.api.compat.net.PayloadType;
 import com.dwinovo.numen.api.compat.net.StreamCodec;
+import com.dwinovo.numen.api.network.payload.BackpackOpenPayload;
+import com.dwinovo.numen.api.network.payload.BackpackRequestPayload;
 import com.dwinovo.numen.api.network.payload.ClientCapsPayload;
+import com.dwinovo.numen.api.network.payload.ClientUiActionPayload;
+import com.dwinovo.numen.api.network.payload.CompanionListPayload;
+import com.dwinovo.numen.api.network.payload.ConsentReplyPayload;
 import com.dwinovo.numen.api.network.payload.ConsentRequestPayload;
+import com.dwinovo.numen.api.network.payload.DismissRequestPayload;
 import com.dwinovo.numen.api.network.payload.FragmentPayload;
 import com.dwinovo.numen.api.network.payload.HelloAckPayload;
 import com.dwinovo.numen.api.network.payload.HelloPayload;
+import com.dwinovo.numen.api.network.payload.InstalledPayload;
+import com.dwinovo.numen.api.network.payload.LibraryPayload;
+import com.dwinovo.numen.api.network.payload.LibraryRequestPayload;
+import com.dwinovo.numen.api.network.payload.LocateNumenPayload;
+import com.dwinovo.numen.api.network.payload.NumenLocationsPayload;
+import com.dwinovo.numen.api.network.payload.NumenStatePayload;
+import com.dwinovo.numen.api.network.payload.OfflineRequestPayload;
+import com.dwinovo.numen.api.network.payload.RequestStatePayload;
+import com.dwinovo.numen.api.network.payload.SeatPayload;
 import com.dwinovo.numen.api.network.payload.ServerHelloPayload;
+import com.dwinovo.numen.api.network.payload.SetCompanionOptionPayload;
+import com.dwinovo.numen.api.network.payload.SetGameModePayload;
+import com.dwinovo.numen.api.network.payload.SpeakingStatePayload;
+import com.dwinovo.numen.api.network.payload.SummonRequestPayload;
+import com.dwinovo.numen.api.network.payload.TokenOrderPayload;
 import com.dwinovo.numen.api.owner.Presence;
+import com.dwinovo.numen.api.platform.PlayerSessions;
 import com.dwinovo.numen.api.platform.Services;
 import com.dwinovo.numen.api.platform.services.INetworkChannel.Execution;
+import com.dwinovo.numen.api.seat.ServerSeats;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
 /**
- * 模组自定义载荷统一注册与收发中心（节点 1.1 先注册分片与握手载荷，后续节点继续补充）。
+ * 模组自定义载荷统一注册与收发中心。
  */
 public final class NumenNetwork {
 
@@ -170,6 +192,11 @@ public final class NumenNetwork {
         }
         registered = true;
 
+        Services.network().requireOnClient(
+            InstalledPayload.TYPE,
+            InstalledPayload.STREAM_CODEC,
+            PlayerSessions::clientRequired);
+
         toServer(FragmentPayload.TO_SERVER, FragmentPayload.TO_SERVER_CODEC, NumenNetwork::fragmentFromClient,
             Execution.NETWORK);
         toClient(FragmentPayload.TO_CLIENT, FragmentPayload.TO_CLIENT_CODEC, NumenNetwork::fragmentFromServer);
@@ -178,6 +205,36 @@ public final class NumenNetwork {
         toServer(HelloPayload.TYPE, HelloPayload.STREAM_CODEC, HelloPayload::handle);
         toServer(ClientCapsPayload.TYPE, ClientCapsPayload.STREAM_CODEC, ClientCapsPayload::handle);
         toClient(HelloAckPayload.TYPE, HelloAckPayload.STREAM_CODEC, HelloAckPayload::handle);
+        toServer(LibraryRequestPayload.TYPE, LibraryRequestPayload.STREAM_CODEC, LibraryRequestPayload::handle);
+        toClient(LibraryPayload.TYPE, LibraryPayload.STREAM_CODEC, LibraryPayload::handle);
+
+        toServer(SeatPayload.TO_SERVER, SeatPayload.TO_SERVER_CODEC, ServerSeats::received, Execution.NETWORK);
+        toClient(SeatPayload.TO_CLIENT, SeatPayload.TO_CLIENT_CODEC, SeatPayload::handle);
+
         toClient(ConsentRequestPayload.TYPE, ConsentRequestPayload.STREAM_CODEC, ConsentRequestPayload::handle);
+        toServer(ConsentReplyPayload.TYPE, ConsentReplyPayload.STREAM_CODEC, ConsentReplyPayload::handle);
+
+        toServer(SpeakingStatePayload.TYPE, SpeakingStatePayload.STREAM_CODEC, SpeakingStatePayload::handle);
+
+        toClient(CompanionListPayload.TYPE, CompanionListPayload.STREAM_CODEC, CompanionListPayload::handle);
+        toClient(ClientUiActionPayload.TYPE, ClientUiActionPayload.STREAM_CODEC, ClientUiActionPayload::handle);
+        toClient(TokenOrderPayload.TYPE, TokenOrderPayload.STREAM_CODEC, TokenOrderPayload::handle);
+
+        toServer(LocateNumenPayload.TYPE, LocateNumenPayload.STREAM_CODEC, LocateNumenPayload::handle);
+        toClient(NumenLocationsPayload.TYPE, NumenLocationsPayload.STREAM_CODEC, NumenLocationsPayload::handle);
+
+        toServer(RequestStatePayload.TYPE, RequestStatePayload.STREAM_CODEC, RequestStatePayload::handle);
+        toClient(NumenStatePayload.TYPE, NumenStatePayload.STREAM_CODEC, NumenStatePayload::handle);
+
+        toServer(SummonRequestPayload.TYPE, SummonRequestPayload.STREAM_CODEC, SummonRequestPayload::handle);
+        toServer(DismissRequestPayload.TYPE, DismissRequestPayload.STREAM_CODEC, DismissRequestPayload::handle);
+        toServer(OfflineRequestPayload.TYPE, OfflineRequestPayload.STREAM_CODEC, OfflineRequestPayload::handle);
+
+        toServer(BackpackRequestPayload.TYPE, BackpackRequestPayload.STREAM_CODEC, BackpackRequestPayload::handle);
+        toClient(BackpackOpenPayload.TYPE, BackpackOpenPayload.STREAM_CODEC, BackpackOpenPayload::handle);
+
+        toServer(SetGameModePayload.TYPE, SetGameModePayload.STREAM_CODEC, SetGameModePayload::handle);
+        toServer(SetCompanionOptionPayload.TYPE, SetCompanionOptionPayload.STREAM_CODEC,
+            SetCompanionOptionPayload::handle);
     }
 }

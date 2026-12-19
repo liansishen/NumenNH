@@ -31,6 +31,7 @@ import com.dwinovo.numen.api.ai.AiLog;
 import com.dwinovo.numen.api.compat.BlockPos;
 import com.dwinovo.numen.api.compat.BlockState17;
 import com.dwinovo.numen.api.compat.ServerMainThread;
+import com.dwinovo.numen.api.compat.Vec3d;
 import com.dwinovo.numen.api.compat.net.ByteBufCodecs;
 import com.dwinovo.numen.api.compat.net.Payload;
 import com.dwinovo.numen.api.compat.net.PayloadType;
@@ -41,6 +42,7 @@ import com.dwinovo.numen.api.db.sqlite.SqliteBackend;
 import com.dwinovo.numen.api.entity.BlockWriter;
 import com.dwinovo.numen.api.entity.CompanionFactory;
 import com.dwinovo.numen.api.entity.CompanionRegistry;
+import com.dwinovo.numen.api.entity.Companions;
 import com.dwinovo.numen.api.entity.Controls;
 import com.dwinovo.numen.api.entity.Harvest;
 import com.dwinovo.numen.api.entity.Mouse;
@@ -53,6 +55,13 @@ import com.dwinovo.numen.api.program.ClientTransport;
 import com.dwinovo.numen.api.program.ServerPrograms;
 import com.dwinovo.numen.api.records.PeopleBook;
 import com.dwinovo.numen.api.records.RosterBook;
+import com.dwinovo.numen.api.scene.Scene;
+import com.dwinovo.numen.api.scene.SceneReader;
+import com.dwinovo.numen.api.scene.SceneReply;
+import com.dwinovo.numen.api.scene.SceneRequest;
+import com.dwinovo.numen.api.scene.SceneService;
+import com.dwinovo.numen.api.seat.SeatState;
+import com.dwinovo.numen.api.seat.ServerSeats;
 import com.dwinovo.numen.permission.Edit;
 import com.dwinovo.numen.permission.Tier;
 import com.dwinovo.numen.permission.Verb;
@@ -392,8 +401,68 @@ public final class NumenPocRunner {
             throw new AssertionError("NumenPlayer.findByUuid still found despawned body");
         }
 
+        checkServerSeatsSceneAndCompanions(server);
+
         NumenMod.LOG.info("[NUMEN-POC] ALL CHECKS PASSED");
         server.initiateShutdown();
+    }
+
+    private static void checkServerSeatsSceneAndCompanions(MinecraftServer server) {
+        WorldServer overworld = server.worldServerForDimension(0);
+        ChunkCoordinates spawn = overworld.getSpawnPoint();
+        UUID pocOwner2 = UUID.randomUUID();
+        Vec3d spawnPos = new Vec3d(spawn.posX + 0.5D, overworld.getTopSolidOrLiquidBlock(spawn.posX, spawn.posZ),
+            spawn.posZ + 0.5D);
+        NumenPlayer poc2 = Companions.summon(server, pocOwner2, "NumenPoc2", overworld, spawnPos);
+        UUID poc2Id = poc2.getUniqueID();
+        try {
+            SeatState seatState = ServerSeats.state(poc2Id);
+            String stateText = seatState == null ? "" : seatState.text();
+            if (!stateText.contains("<runtime_state>") || !stateText.contains("<inventory>")
+                || !stateText.contains("<now")) {
+                throw new AssertionError("ServerSeats.state missing expected tags: " + stateText);
+            }
+
+            SceneReply reply = SceneService.answer(server, poc2Id, SceneRequest.parse(null, "behind", 8));
+            if (!(reply instanceof SceneReply.Refused refused)
+                || !refused.why().contains("owner is not in the world")) {
+                throw new AssertionError("SceneService.answer expected owner-absent refusal, got: " + reply);
+            }
+
+            BlockPos center = BlockPos.of(poc2.posX, poc2.posY, poc2.posZ);
+            SceneReader.Box box = SceneReader.box(overworld, center, 4)
+                .orElseThrow(() -> new AssertionError("SceneReader.box returned empty"));
+            Scene scene = SceneReader.read(overworld, null, poc2, box, center, new Scene.Focus.None());
+            String encoded = Scene.encode(scene);
+            Scene decoded = Scene.decode(encoded);
+            if (decoded.dimensionId() != overworld.provider.dimensionId || decoded.sizeX() != scene.sizeX()
+                || decoded.sizeY() != scene.sizeY() || decoded.sizeZ() != scene.sizeZ()) {
+                throw new AssertionError("Scene round-trip mismatch in PoC: " + decoded);
+            }
+
+            Companions.offline(server, List.of(poc2Id));
+            CompanionRegistry registry = CompanionRegistry.get(server);
+            CompanionRegistry.Entry offlineEntry = registry.find(poc2Id);
+            if (NumenPlayer.findByUuid(server, poc2Id) != null || offlineEntry == null
+                || !offlineEntry.outside().isOutside()) {
+                throw new AssertionError("Companions.offline did not mark outside & despawn: " + offlineEntry);
+            }
+
+            Companions.dismiss(server, pocOwner2, List.of(poc2Id));
+            WorldDatabase.of(server).settle().get(10, TimeUnit.SECONDS);
+            if (registry.find(poc2Id) != null) {
+                throw new AssertionError("Companions.dismiss left roster entry in memory");
+            }
+            List<RosterBook.Row> rows = WorldDatabase.of(server).read(RosterBook::all).get(10, TimeUnit.SECONDS);
+            if (rows.stream().anyMatch(r -> poc2Id.toString().equals(r.companion()))) {
+                throw new AssertionError("Companions.dismiss left RosterBook row in SQLite");
+            }
+            NumenMod.LOG.info("[NUMEN-POC] ServerSeats + Scene + Companions/Forgetting OK");
+        } catch (AssertionError e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AssertionError("checkServerSeatsSceneAndCompanions failed", e);
+        }
     }
 
     private void cleanupQuietly(MinecraftServer server) {
