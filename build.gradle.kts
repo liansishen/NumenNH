@@ -37,7 +37,6 @@ val pocAutocheck = providers.gradleProperty("numenPocAutocheck")
 tasks.withType<RunMinecraftTask>()
     .matching { it.name.startsWith("runServer") }
     .configureEach {
-        args("nogui")
         if (pocAutocheck.get()) {
             extraJvmArgs.add("-Dnumen.poc.autocheck=true")
         }

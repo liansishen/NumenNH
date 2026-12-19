@@ -2,6 +2,7 @@ package com.dwinovo.numen.poc;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -10,23 +11,37 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChunkCoordinates;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.WorldServer;
 
 import com.dwinovo.lua.LuaSandbox;
 import com.dwinovo.numen.NumenMod;
 import com.dwinovo.numen.api.ai.AiLog;
+import com.dwinovo.numen.api.compat.ServerMainThread;
+import com.dwinovo.numen.api.compat.net.ByteBufCodecs;
+import com.dwinovo.numen.api.compat.net.Payload;
+import com.dwinovo.numen.api.compat.net.PayloadType;
+import com.dwinovo.numen.api.compat.net.StreamCodec;
+import com.dwinovo.numen.api.database.WorldDatabase;
 import com.dwinovo.numen.api.db.Database;
 import com.dwinovo.numen.api.db.sqlite.SqliteBackend;
 import com.dwinovo.numen.api.entity.CompanionFactory;
 import com.dwinovo.numen.api.entity.NumenPlayer;
+import com.dwinovo.numen.api.network.Fragments;
+import com.dwinovo.numen.api.network.Wire;
+import com.dwinovo.numen.api.platform.Services;
+import com.dwinovo.numen.api.records.PeopleBook;
 import com.dwinovo.numen.api.records.RosterBook;
 import com.dwinovo.numen.shaded.gson.JsonObject;
 import com.dwinovo.numen.shaded.gson.JsonParser;
+
+import io.netty.buffer.ByteBuf;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -97,6 +112,9 @@ public final class NumenPocRunner {
         }
 
         checkGsonAndLogging();
+        checkServicesLoaded();
+        checkWorldDatabaseReady(server);
+        checkMainThreadAndFragments(server);
         checkSqliteAndRecords(overworld);
         checkLuaVirtualThread();
 
@@ -198,6 +216,64 @@ public final class NumenPocRunner {
                 CompanionFactory.despawn(server, this.activeBody);
             } catch (Throwable ignored) {}
             this.activeBody = null;
+        }
+    }
+
+    static void checkServicesLoaded() {
+        if (Services.platform() == null || Services.config() == null || Services.network() == null
+            || Services.caps() == null || Services.permissions() == null || Services.boats() == null
+            || Services.pairing() == null) {
+            throw new AssertionError("One or more platform SPI services failed to load");
+        }
+        NumenMod.LOG.info(
+            "[NUMEN-POC] All 7 platform SPI services loaded (platform={})",
+            Services.platform().getPlatformName());
+    }
+
+    static void checkWorldDatabaseReady(MinecraftServer server) throws Exception {
+        Database db = WorldDatabase.of(server);
+        long now = System.currentTimeMillis();
+        WorldDatabase.keep(db, "poc people record", tx -> PeopleBook.put(tx, "poc-person-1", "PocOwner", now));
+        java.util.Map<String, String> names = db.read(r -> PeopleBook.names(r, List.of("poc-person-1")))
+            .get(10, TimeUnit.SECONDS);
+        if (!"PocOwner".equals(names.get("poc-person-1"))) {
+            throw new AssertionError("WorldDatabase PeopleBook readback mismatch: " + names);
+        }
+        NumenMod.LOG.info("[NUMEN-POC] Production WorldDatabase (8 schemas) & keep() OK");
+    }
+
+    static void checkMainThreadAndFragments(MinecraftServer server) {
+        AtomicBoolean ranOnMain = new AtomicBoolean(false);
+        ServerMainThread.execute(server, () -> ranOnMain.set(ServerMainThread.isSameThread(server)));
+        if (!ranOnMain.get()) {
+            throw new AssertionError("ServerMainThread.execute did not run inline on server thread");
+        }
+
+        byte[] payloadBytes = new byte[120_000];
+        for (int i = 0; i < payloadBytes.length; i++) {
+            payloadBytes[i] = (byte) (i * 31 + 7);
+        }
+        PocFragmentPayload sent = new PocFragmentPayload(payloadBytes);
+        PocFragmentPayload c2s = Fragments.crossed(Wire.TO_SERVER, PocFragmentPayload.CODEC, sent);
+        PocFragmentPayload s2c = Fragments.crossed(Wire.TO_CLIENT, PocFragmentPayload.CODEC, sent);
+        if (!Arrays.equals(payloadBytes, c2s.data()) || !Arrays.equals(payloadBytes, s2c.data())) {
+            throw new AssertionError("Fragments.crossed 120KB round-trip mismatch");
+        }
+        NumenMod.LOG.info("[NUMEN-POC] ServerMainThread & 120KB bidirectional Fragments OK");
+    }
+
+    private record PocFragmentPayload(byte[] data) implements Payload, Wire.Fragmentable {
+
+        static final PayloadType<PocFragmentPayload> TYPE = new PayloadType<>(
+            new ResourceLocation("numen", "poc_fragment"));
+        static final StreamCodec<ByteBuf, PocFragmentPayload> CODEC = StreamCodec.composite(
+            ByteBufCodecs.byteArray(Wire.MESSAGE_BYTES),
+            PocFragmentPayload::data,
+            PocFragmentPayload::new);
+
+        @Override
+        public PayloadType<? extends Payload> type() {
+            return TYPE;
         }
     }
 
