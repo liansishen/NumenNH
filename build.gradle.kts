@@ -1,3 +1,4 @@
+import com.gtnewhorizons.retrofuturagradle.minecraft.RunMinecraftTask
 import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.Usage
 import org.gradle.api.file.DuplicatesStrategy
@@ -27,3 +28,17 @@ tasks.named<Jar>("jar") {
         exclude("META-INF/MANIFEST.MF")
     }
 }
+
+val pocAutocheck = providers.gradleProperty("numenPocAutocheck")
+    .orElse(providers.systemProperty("numen.poc.autocheck"))
+    .map { it == "true" }
+    .orElse(false)
+
+tasks.withType<RunMinecraftTask>()
+    .matching { it.name.startsWith("runServer") }
+    .configureEach {
+        args("nogui")
+        if (pocAutocheck.get()) {
+            extraJvmArgs.add("-Dnumen.poc.autocheck=true")
+        }
+    }

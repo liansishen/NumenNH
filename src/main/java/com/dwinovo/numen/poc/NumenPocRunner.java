@@ -1,0 +1,350 @@
+package com.dwinovo.numen.poc;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import net.minecraft.block.Block;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ChunkCoordinates;
+import net.minecraft.world.WorldServer;
+
+import com.dwinovo.lua.LuaSandbox;
+import com.dwinovo.numen.NumenMod;
+import com.dwinovo.numen.api.ai.AiLog;
+import com.dwinovo.numen.api.db.Database;
+import com.dwinovo.numen.api.db.sqlite.SqliteBackend;
+import com.dwinovo.numen.api.entity.CompanionFactory;
+import com.dwinovo.numen.api.entity.NumenPlayer;
+import com.dwinovo.numen.api.records.RosterBook;
+import com.dwinovo.numen.shaded.gson.JsonObject;
+import com.dwinovo.numen.shaded.gson.JsonParser;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+
+/**
+ * 阶段 0 运行时 PoC 自动自检器：仅在 {@code -Dnumen.poc.autocheck=true} 时触发。
+ */
+public final class NumenPocRunner {
+
+    private static final int START_TICK = 20;
+    private static final int WALK_TICKS = 10;
+    private static final double MIN_WALK_DISTANCE = 0.1D;
+
+    private enum State {
+        IDLE,
+        WALKING,
+        DONE
+    }
+
+    private final boolean enabled = Boolean.getBoolean("numen.poc.autocheck");
+    private State state = State.IDLE;
+    private int ticks;
+    private int walkRemaining;
+
+    private UUID companionUuid;
+    private UUID ownerUuid;
+    private NumenPlayer activeBody;
+    private double startX;
+    private double startY;
+    private double startZ;
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (!this.enabled || event.phase != TickEvent.Phase.END || this.state == State.DONE) {
+            return;
+        }
+        MinecraftServer server = MinecraftServer.getServer();
+        if (server == null || server.isServerStopped()) {
+            return;
+        }
+
+        this.ticks++;
+        try {
+            if (this.state == State.IDLE && this.ticks >= START_TICK) {
+                runStartupChecksAndSpawn(server);
+                this.state = State.WALKING;
+                this.walkRemaining = WALK_TICKS;
+            } else if (this.state == State.WALKING) {
+                this.walkRemaining--;
+                if (this.walkRemaining <= 0) {
+                    runPostWalkChecksAndShutdown(server);
+                    this.state = State.DONE;
+                }
+            }
+        } catch (Throwable t) {
+            this.state = State.DONE;
+            NumenMod.LOG.error("[NUMEN-POC] FAILED", t);
+            cleanupQuietly(server);
+            FMLCommonHandler.instance().exitJava(1, true);
+        }
+    }
+
+    private void runStartupChecksAndSpawn(MinecraftServer server) throws Exception {
+        WorldServer overworld = server.worldServerForDimension(0);
+        if (overworld == null) {
+            throw new IllegalStateException("Overworld (dim 0) is null");
+        }
+
+        checkGsonAndLogging();
+        checkSqliteAndRecords(overworld);
+        checkLuaVirtualThread();
+
+        this.companionUuid = UUID.randomUUID();
+        this.ownerUuid = UUID.randomUUID();
+        SpawnSpot spot = findOpenSpot(overworld);
+        overworld.theChunkProviderServer.loadChunk(((int) Math.floor(spot.x)) >> 4, ((int) Math.floor(spot.z)) >> 4);
+
+        NumenPlayer body = CompanionFactory
+            .spawn(server, this.companionUuid, "NumenPoc", this.ownerUuid, overworld, spot.x, spot.y, spot.z);
+        this.activeBody = body;
+
+        if (!server.getConfigurationManager().playerEntityList.contains(body)) {
+            throw new AssertionError("Spawned NumenPlayer is not in playerEntityList");
+        }
+        if (NumenPlayer.findByUuid(server, this.companionUuid) != body) {
+            throw new AssertionError("NumenPlayer.findByUuid did not return spawned body");
+        }
+
+        body.rotationYaw = spot.yaw;
+        body.rotationYawHead = spot.yaw;
+        body.prevRotationYaw = spot.yaw;
+        body.prevRotationYawHead = spot.yaw;
+        body.rotationPitch = 0.0F;
+        body.prevRotationPitch = 0.0F;
+        body.playerNetServerHandler.setPlayerLocation(spot.x, spot.y, spot.z, spot.yaw, 0.0F);
+        body.setControlledMove(1.0F, 0.0F, false);
+
+        this.startX = body.posX;
+        this.startY = body.posY;
+        this.startZ = body.posZ;
+        NumenMod.LOG.info(
+            "[NUMEN-POC] Spawned NumenPlayer {} at ({}, {}, {}), yaw={}, walking {} ticks",
+            this.companionUuid,
+            this.startX,
+            this.startY,
+            this.startZ,
+            spot.yaw,
+            WALK_TICKS);
+    }
+
+    private void runPostWalkChecksAndShutdown(MinecraftServer server) {
+        NumenPlayer body = this.activeBody;
+        if (body == null) {
+            throw new AssertionError("activeBody is null during post-walk verification");
+        }
+        body.clearControls();
+
+        double dx = body.posX - this.startX;
+        double dz = body.posZ - this.startZ;
+        double distance = Math.hypot(dx, dz);
+        NumenMod.LOG.info(
+            "[NUMEN-POC] Walk finished at ({}, {}, {}), horizontal distance={}",
+            body.posX,
+            body.posY,
+            body.posZ,
+            distance);
+        if (distance <= MIN_WALK_DISTANCE) {
+            throw new AssertionError(
+                "Expected horizontal displacement > " + MIN_WALK_DISTANCE + ", got " + distance);
+        }
+
+        EntityPlayerMP respawned = server.getConfigurationManager().respawnPlayer(body, body.dimension, false);
+        if (respawned == body) {
+            throw new AssertionError("respawnPlayer returned the old body instance");
+        }
+        if (!(respawned instanceof NumenPlayer respawnedNumen)) {
+            throw new AssertionError(
+                "PlayerListRespawnMixin failed: expected NumenPlayer, got "
+                    + (respawned == null ? "null" : respawned.getClass().getName()));
+        }
+        if (!this.ownerUuid.equals(respawnedNumen.getOwnerUuid())) {
+            throw new AssertionError(
+                "Owner UUID lost across respawn: expected " + this.ownerUuid + ", got " + respawnedNumen.getOwnerUuid());
+        }
+        if (respawnedNumen.playerNetServerHandler == null
+            || respawnedNumen.playerNetServerHandler.playerEntity != respawnedNumen) {
+            throw new AssertionError("playerNetServerHandler.playerEntity was not rebound to respawned NumenPlayer");
+        }
+        this.activeBody = respawnedNumen;
+        NumenMod.LOG.info("[NUMEN-POC] Mixin respawnPlayer check passed: {}", respawnedNumen.getClass().getName());
+
+        CompanionFactory.despawn(server, respawnedNumen);
+        this.activeBody = null;
+        if (server.getConfigurationManager().playerEntityList.contains(respawnedNumen)) {
+            throw new AssertionError("Despawned NumenPlayer is still in playerEntityList");
+        }
+        if (NumenPlayer.findByUuid(server, this.companionUuid) != null) {
+            throw new AssertionError("NumenPlayer.findByUuid still found despawned body");
+        }
+
+        NumenMod.LOG.info("[NUMEN-POC] ALL CHECKS PASSED");
+        server.initiateShutdown();
+    }
+
+    private void cleanupQuietly(MinecraftServer server) {
+        if (this.activeBody != null) {
+            try {
+                CompanionFactory.despawn(server, this.activeBody);
+            } catch (Throwable ignored) {}
+            this.activeBody = null;
+        }
+    }
+
+    static void checkGsonAndLogging() {
+        JsonObject shaded = JsonParser.parseString("{\"ok\":true,\"ver\":\"2.10\"}").getAsJsonObject();
+        if (!shaded.get("ok").getAsBoolean()) {
+            throw new AssertionError("Relocated Gson 2.10 failed to parse expected payload");
+        }
+        com.google.gson.JsonObject vanilla = new com.google.gson.JsonParser()
+            .parse("{\"legacy\":true}")
+            .getAsJsonObject();
+        if (!vanilla.get("legacy").getAsBoolean()) {
+            throw new AssertionError("Vanilla Gson 2.2.4 failed to parse expected payload");
+        }
+        if (AiLog.LOG == null || AiLog.LOG.getClass().getName().contains("NOP")) {
+            throw new AssertionError("SLF4J bridge resolved to NOP logger: " + AiLog.LOG);
+        }
+        AiLog.LOG.info("[NUMEN-POC] Gson coexistence and SLF4J->Log4j2 bridge OK");
+    }
+
+    static void checkSqliteAndRecords(WorldServer world) throws Exception {
+        Path pocDir = world.getSaveHandler().getWorldDirectory().toPath().resolve("numen-poc");
+        Path dbFile = pocDir.resolve("poc.db");
+        Path nativeDir = pocDir.resolve("natives");
+        SqliteBackend backend = new SqliteBackend(dbFile, nativeDir);
+        ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "numen-poc-db");
+            t.setDaemon(true);
+            return t;
+        });
+        Database db = null;
+        try {
+            db = Database.open(backend, List.of(RosterBook.schema(tx -> {})), executor).get(15, TimeUnit.SECONDS);
+            RosterBook.Row sample = new RosterBook.Row(
+                "poc-companion-1",
+                "poc-owner-1",
+                "NumenPoc",
+                "minecraft:overworld",
+                12,
+                64,
+                -8,
+                "",
+                "",
+                "",
+                Optional.empty(),
+                "",
+                OptionalLong.empty());
+            db.write(tx -> {
+                RosterBook.setWorldId(tx, "poc-world");
+                RosterBook.put(tx, sample);
+                return null;
+            }).get(10, TimeUnit.SECONDS);
+
+            Optional<String> worldId = db.read(RosterBook::worldId).get(10, TimeUnit.SECONDS);
+            if (!Optional.of("poc-world").equals(worldId)) {
+                throw new AssertionError("RosterBook.worldId mismatch: " + worldId);
+            }
+            List<RosterBook.Row> rows = db.read(RosterBook::all).get(10, TimeUnit.SECONDS);
+            if (rows.stream().noneMatch(r -> sample.companion().equals(r.companion()) && sample.name().equals(r.name()))) {
+                throw new AssertionError("RosterBook.all did not contain persisted sample row: " + rows);
+            }
+            db.settle().get(10, TimeUnit.SECONDS);
+            NumenMod.LOG.info("[NUMEN-POC] SQLite + Database + RosterBook migration & R/W OK ({})", dbFile);
+        } finally {
+            if (db != null) {
+                try {
+                    db.close().get(10, TimeUnit.SECONDS);
+                } catch (Exception ignored) {}
+            }
+            executor.shutdownNow();
+        }
+    }
+
+    static void checkLuaVirtualThread() throws Exception {
+        LuaSandbox sandbox = LuaSandbox
+            .builder(new LuaSandbox.Limits(10_000, 100_000, 1024 * 1024, Duration.ofSeconds(5)))
+            .build();
+        CompletableFuture<LuaSandbox.Outcome> done = new CompletableFuture<>();
+        LuaSandbox.Running running = sandbox.start(
+            "poc.lua",
+            "local a, b = 19, 23; return a + b",
+            List.of(),
+            done::complete);
+        LuaSandbox.Outcome outcome = running.await();
+        if (outcome.ending() != LuaSandbox.Ending.FINISHED || !Long.valueOf(42L).equals(outcome.value())) {
+            throw new AssertionError("LuaSandbox unexpected outcome: " + outcome);
+        }
+        LuaSandbox.Outcome callbackOutcome = done.get(5, TimeUnit.SECONDS);
+        if (callbackOutcome.ending() != LuaSandbox.Ending.FINISHED) {
+            throw new AssertionError("LuaSandbox callback unexpected ending: " + callbackOutcome);
+        }
+        NumenMod.LOG.info("[NUMEN-POC] LuaSandbox Java 21 virtual thread OK (value={})", outcome.value());
+    }
+
+    private static SpawnSpot findOpenSpot(WorldServer world) {
+        ChunkCoordinates spawn = world.getSpawnPoint();
+        int[] offsets = { 0, 2, -2, 4, -4 };
+        float[] yaws = { 0.0F, 90.0F, 180.0F, 270.0F };
+        int[][] dirs = { { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 0 } };
+
+        for (int ox : offsets) {
+            for (int oz : offsets) {
+                int bx = spawn.posX + ox;
+                int bz = spawn.posZ + oz;
+                int by = world.getTopSolidOrLiquidBlock(bx, bz);
+                if (!isStandable(world, bx, by, bz)) {
+                    continue;
+                }
+                for (int i = 0; i < dirs.length; i++) {
+                    int dx = dirs[i][0];
+                    int dz = dirs[i][1];
+                    if (isClearColumn(world, bx + dx, by, bz + dz)
+                        && isClearColumn(world, bx + dx * 2, by, bz + dz * 2)) {
+                        return new SpawnSpot(bx + 0.5D, by, bz + 0.5D, yaws[i]);
+                    }
+                }
+            }
+        }
+
+        // 回退：在出生点正上方确保脚下有支撑且朝 +Z 方向至少 2 格空气畅通。
+        int bx = spawn.posX;
+        int bz = spawn.posZ;
+        int by = world.getTopSolidOrLiquidBlock(bx, bz);
+        for (int step = 0; step <= 2; step++) {
+            world.setBlockToAir(bx, by, bz + step);
+            world.setBlockToAir(bx, by + 1, bz + step);
+        }
+        return new SpawnSpot(bx + 0.5D, by, bz + 0.5D, 0.0F);
+    }
+
+    private static boolean isStandable(WorldServer world, int x, int y, int z) {
+        if (y <= 1 || y >= 250) {
+            return false;
+        }
+        Block ground = world.getBlock(x, y - 1, z);
+        if (!ground.getMaterial().isSolid()) {
+            return false;
+        }
+        return isClearColumn(world, x, y, z);
+    }
+
+    private static boolean isClearColumn(WorldServer world, int x, int y, int z) {
+        Block feet = world.getBlock(x, y, z);
+        Block head = world.getBlock(x, y + 1, z);
+        return !feet.getMaterial().isSolid() && !feet.getMaterial().isLiquid()
+            && !head.getMaterial().isSolid() && !head.getMaterial().isLiquid();
+    }
+
+    private record SpawnSpot(double x, double y, double z, float yaw) {}
+}

@@ -27,6 +27,11 @@ public class NumenMod {
     @SidedProxy(clientSide = "com.dwinovo.numen.ClientProxy", serverSide = "com.dwinovo.numen.CommonProxy")
     public static CommonProxy proxy;
 
+    /**
+     * 单向必装握手检查：{@code side} 表示远端侧。
+     * {@code Side.SERVER} 表示客户端连接纯原版/无 Numen 服务端，允许放行；
+     * {@code Side.CLIENT} 表示服务端校验客户端，要求客户端必须安装 {@code numen}。
+     */
     @NetworkCheckHandler
     public boolean checkModLists(Map<String, String> remoteMods, Side side) {
         if (side == Side.SERVER) {
