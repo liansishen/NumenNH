@@ -15,6 +15,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.ResourceLocation;
@@ -23,6 +27,8 @@ import net.minecraft.world.WorldServer;
 import com.dwinovo.lua.LuaSandbox;
 import com.dwinovo.numen.NumenMod;
 import com.dwinovo.numen.api.ai.AiLog;
+import com.dwinovo.numen.api.compat.BlockPos;
+import com.dwinovo.numen.api.compat.BlockState17;
 import com.dwinovo.numen.api.compat.ServerMainThread;
 import com.dwinovo.numen.api.compat.net.ByteBufCodecs;
 import com.dwinovo.numen.api.compat.net.Payload;
@@ -31,7 +37,12 @@ import com.dwinovo.numen.api.compat.net.StreamCodec;
 import com.dwinovo.numen.api.database.WorldDatabase;
 import com.dwinovo.numen.api.db.Database;
 import com.dwinovo.numen.api.db.sqlite.SqliteBackend;
+import com.dwinovo.numen.api.entity.BlockWriter;
 import com.dwinovo.numen.api.entity.CompanionFactory;
+import com.dwinovo.numen.api.entity.CompanionRegistry;
+import com.dwinovo.numen.api.entity.Controls;
+import com.dwinovo.numen.api.entity.Harvest;
+import com.dwinovo.numen.api.entity.Mouse;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 import com.dwinovo.numen.api.network.Fragments;
 import com.dwinovo.numen.api.network.Wire;
@@ -54,11 +65,13 @@ public final class NumenPocRunner {
 
     private static final int START_TICK = 20;
     private static final int WALK_TICKS = 10;
+    private static final int MAX_DIG_TICKS = 40;
     private static final double MIN_WALK_DISTANCE = 0.1D;
 
     private enum State {
         IDLE,
         WALKING,
+        DIGGING,
         DONE
     }
 
@@ -66,6 +79,7 @@ public final class NumenPocRunner {
     private State state = State.IDLE;
     private int ticks;
     private int walkRemaining;
+    private int digTicks;
 
     private UUID companionUuid;
     private UUID ownerUuid;
@@ -73,6 +87,8 @@ public final class NumenPocRunner {
     private double startX;
     private double startY;
     private double startZ;
+    private BlockPos digTarget;
+    private Harvest.Ledger harvestLedger;
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
@@ -93,7 +109,13 @@ public final class NumenPocRunner {
             } else if (this.state == State.WALKING) {
                 this.walkRemaining--;
                 if (this.walkRemaining <= 0) {
-                    runPostWalkChecksAndShutdown(server);
+                    beginDigCheck(server);
+                    this.state = State.DIGGING;
+                    this.digTicks = 0;
+                }
+            } else if (this.state == State.DIGGING) {
+                if (stepDigCheck(server)) {
+                    runFinalChecksAndShutdown(server);
                     this.state = State.DONE;
                 }
             }
@@ -141,7 +163,7 @@ public final class NumenPocRunner {
         body.rotationPitch = 0.0F;
         body.prevRotationPitch = 0.0F;
         body.playerNetServerHandler.setPlayerLocation(spot.x, spot.y, spot.z, spot.yaw, 0.0F);
-        body.setControlledMove(1.0F, 0.0F, false);
+        body.controls().press(Controls.Key.FORWARD);
 
         this.startX = body.posX;
         this.startY = body.posY;
@@ -156,12 +178,12 @@ public final class NumenPocRunner {
             WALK_TICKS);
     }
 
-    private void runPostWalkChecksAndShutdown(MinecraftServer server) {
+    private void beginDigCheck(MinecraftServer server) {
         NumenPlayer body = this.activeBody;
         if (body == null) {
             throw new AssertionError("activeBody is null during post-walk verification");
         }
-        body.clearControls();
+        body.controls().releaseAll();
 
         double dx = body.posX - this.startX;
         double dz = body.posZ - this.startZ;
@@ -177,6 +199,88 @@ public final class NumenPocRunner {
                 "Expected horizontal displacement > " + MIN_WALK_DISTANCE + ", got " + distance);
         }
 
+        double rad = Math.toRadians(body.rotationYaw);
+        double fx = -Math.sin(rad);
+        double fz = Math.cos(rad);
+        this.digTarget = BlockPos.of(body.posX + fx * 2.0, body.posY + 0.5, body.posZ + fz * 2.0);
+        BlockPos feetPos = BlockPos.of(body.posX, body.posY, body.posZ);
+        if (this.digTarget.equals(feetPos) || this.digTarget.equals(feetPos.above())) {
+            this.digTarget = BlockPos.of(body.posX + fx * 3.0, body.posY + 0.5, body.posZ + fz * 3.0);
+        }
+
+        WorldServer world = body.getServerForPlayer();
+        BlockWriter.Write writeRes = body.writer()
+            .write(this.digTarget, BlockState17.of(Blocks.dirt, 0), new ItemStack(Blocks.dirt));
+        if (!(writeRes instanceof BlockWriter.Write.Written)) {
+            throw new AssertionError("BlockWriter.write failed: " + writeRes);
+        }
+        if (!BlockState17.of(world, this.digTarget).is(Blocks.dirt)) {
+            throw new AssertionError("Expected Blocks.dirt at " + this.digTarget + " after BlockWriter.write");
+        }
+
+        body.inventory.mainInventory[0] = new ItemStack(Items.iron_shovel);
+        body.inventory.currentItem = 0;
+        body.look().at(this.digTarget.center());
+        this.harvestLedger = body.harvest().open();
+        NumenMod.LOG.info("[NUMEN-POC] BlockWriter placed dirt at {}, starting Mouse.dig()", this.digTarget);
+    }
+
+    private boolean stepDigCheck(MinecraftServer server) {
+        NumenPlayer body = this.activeBody;
+        if (body == null) {
+            throw new AssertionError("activeBody is null during dig check");
+        }
+        this.digTicks++;
+        Mouse.Strike strike = body.mouse().dig(this.digTarget);
+        if (strike instanceof Mouse.Strike.Broke) {
+            WorldServer world = body.getServerForPlayer();
+            if (!BlockState17.of(world, this.digTarget).isAir()) {
+                throw new AssertionError("Expected air at " + this.digTarget + " after Strike.Broke");
+            }
+            List<Harvest.Drop> drops = this.harvestLedger.drops();
+            this.harvestLedger.close();
+            this.harvestLedger = null;
+            Item dirtItem = Item.getItemFromBlock(Blocks.dirt);
+            boolean sawDirt = drops.stream().anyMatch(d -> d.item() == dirtItem && d.count() >= 1);
+            if (!sawDirt) {
+                throw new AssertionError(
+                    "Harvest.Ledger did not capture dirt drop (mixin hook issue?); drops=" + drops);
+            }
+            NumenMod.LOG.info(
+                "[NUMEN-POC] Mouse.dig + Harvest mixins OK in {} ticks (drops={})",
+                this.digTicks,
+                drops.size());
+            return true;
+        }
+        if (strike instanceof Mouse.Strike.Refused || strike instanceof Mouse.Strike.Missed) {
+            throw new AssertionError("Mouse.dig unexpectedly ended with " + strike + " at tick " + this.digTicks);
+        }
+        if (this.digTicks >= MAX_DIG_TICKS) {
+            throw new AssertionError("Mouse.dig timed out after " + MAX_DIG_TICKS + " ticks at " + this.digTarget);
+        }
+        return false;
+    }
+
+    private void runFinalChecksAndShutdown(MinecraftServer server) {
+        NumenPlayer body = this.activeBody;
+        if (body == null) {
+            throw new AssertionError("activeBody is null during final checks");
+        }
+
+        CompanionRegistry registry = CompanionRegistry.get(server);
+        CompanionRegistry.Entry regEntry = new CompanionRegistry.Entry(
+            "NumenPoc",
+            this.ownerUuid,
+            body.dimension,
+            BlockPos.of(body.posX, body.posY, body.posZ));
+        registry.put(this.companionUuid, regEntry);
+        CompanionRegistry.Entry readBack = registry.find(this.companionUuid);
+        if (readBack == null || !"NumenPoc".equals(readBack.name()) || !this.ownerUuid.equals(readBack.owner())) {
+            throw new AssertionError("CompanionRegistry round-trip mismatch: " + readBack);
+        }
+        registry.remove(this.companionUuid);
+        NumenMod.LOG.info("[NUMEN-POC] CompanionRegistry R/W OK (worldId={})", registry.worldId());
+
         EntityPlayerMP respawned = server.getConfigurationManager().respawnPlayer(body, body.dimension, false);
         if (respawned == body) {
             throw new AssertionError("respawnPlayer returned the old body instance");
@@ -189,6 +293,9 @@ public final class NumenPocRunner {
         if (!this.ownerUuid.equals(respawnedNumen.getOwnerUuid())) {
             throw new AssertionError(
                 "Owner UUID lost across respawn: expected " + this.ownerUuid + ", got " + respawnedNumen.getOwnerUuid());
+        }
+        if (respawnedNumen.fakeClient() == null || !respawnedNumen.fakeClient().isArrived()) {
+            throw new AssertionError("FakeClient state was not migrated across respawn");
         }
         if (respawnedNumen.playerNetServerHandler == null
             || respawnedNumen.playerNetServerHandler.playerEntity != respawnedNumen) {
@@ -211,6 +318,10 @@ public final class NumenPocRunner {
     }
 
     private void cleanupQuietly(MinecraftServer server) {
+        if (this.harvestLedger != null) {
+            this.harvestLedger.close();
+            this.harvestLedger = null;
+        }
         if (this.activeBody != null) {
             try {
                 CompanionFactory.despawn(server, this.activeBody);

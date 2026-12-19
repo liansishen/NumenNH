@@ -13,6 +13,7 @@ import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.world.WorldServer;
 
 import com.dwinovo.numen.api.entity.CompanionFactory;
+import com.dwinovo.numen.api.entity.Controls;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 
 /**
@@ -75,10 +76,10 @@ public final class NumenPocCommand extends CommandBase {
                 }
                 boolean stop = args.length >= 2 && "stop".equalsIgnoreCase(args[1]);
                 if (stop) {
-                    body.clearControls();
+                    body.controls().releaseAll();
                     reply(sender, "[numenpoc] 已停止移动");
                 } else {
-                    body.setControlledMove(1.0F, 0.0F, false);
+                    body.controls().press(Controls.Key.FORWARD);
                     reply(sender, "[numenpoc] 开始前进（使用 /numenpoc move stop 停止）");
                 }
             }

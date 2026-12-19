@@ -57,6 +57,14 @@ public record BlockPos(int x, int y, int z) {
         return offset(dir.stepX(), dir.stepY(), dir.stepZ());
     }
 
+    public BlockPos relative(Direction dir) {
+        return offset(dir);
+    }
+
+    public BlockPos immutable() {
+        return this;
+    }
+
     public BlockPos offset(Direction dir, int n) {
         if (n == 0) {
             return this;
@@ -148,6 +156,13 @@ public record BlockPos(int x, int y, int z) {
             this.x = x;
             this.y = y;
             this.z = z;
+            return this;
+        }
+
+        public Mutable setWithOffset(BlockPos base, Direction dir) {
+            this.x = base.x + dir.stepX();
+            this.y = base.y + dir.stepY();
+            this.z = base.z + dir.stepZ();
             return this;
         }
 

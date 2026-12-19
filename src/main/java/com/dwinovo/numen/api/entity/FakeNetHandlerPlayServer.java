@@ -7,8 +7,8 @@ import net.minecraft.network.Packet;
 import net.minecraft.server.MinecraftServer;
 
 /**
- * 假人专属的服务端网络处理器。屏蔽保活、发包与踢出逻辑，
- * 保留原版 {@code onDisconnect} 与 {@code setPlayerLocation} 以支持正常存盘下线和位置同步。
+ * 假人专属的服务端网络处理器。屏蔽保活与踢出，下行包转交 {@link FakeClient#onOutbound(Packet)}，
+ * 保留原版 {@code onDisconnect} 与 {@code setPlayerLocation}。
  */
 public final class FakeNetHandlerPlayServer extends NetHandlerPlayServer {
 
@@ -23,7 +23,9 @@ public final class FakeNetHandlerPlayServer extends NetHandlerPlayServer {
 
     @Override
     public void sendPacket(Packet packetIn) {
-        // PoC 阶段丢弃所有下行包；阶段 1 将在此转发至 FakeClient。
+        if (packetIn != null && this.playerEntity instanceof NumenPlayer np) {
+            np.fakeClient().onOutbound(packetIn);
+        }
     }
 
     @Override

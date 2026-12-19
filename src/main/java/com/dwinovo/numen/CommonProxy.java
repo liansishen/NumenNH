@@ -1,11 +1,20 @@
 package com.dwinovo.numen;
 
+import java.util.List;
 import java.util.UUID;
 
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.server.MinecraftServer;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
+
 import com.dwinovo.numen.api.NumenPaths;
+import com.dwinovo.numen.api.compat.EquipSlot;
 import com.dwinovo.numen.api.compat.ServerMainThread;
 import com.dwinovo.numen.api.config.ConfigMigrations;
 import com.dwinovo.numen.api.database.WorldDatabase;
+import com.dwinovo.numen.api.entity.CompanionRegistry;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 import com.dwinovo.numen.api.network.NumenNetwork;
 import com.dwinovo.numen.api.owner.Presence;
@@ -23,6 +32,7 @@ import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 
 public class CommonProxy {
 
@@ -31,13 +41,17 @@ public class CommonProxy {
         ForgePlatformHelper.setConfigDir(event.getModConfigurationDirectory().toPath());
         ConfigMigrations.run(NumenPaths.config());
         WorldDatabase.register();
+        // 严格排在 WorldDatabase.register() 之后，确保先开库再加载名册。
+        CompanionRegistry.register();
         NumenNetwork.register();
     }
 
     public void init(FMLInitializationEvent event) {
         FMLCommonHandler.instance().bus().register(new ServerMainThread());
         FMLCommonHandler.instance().bus().register(new SessionListener());
+        FMLCommonHandler.instance().bus().register(new CompanionClientTicker());
         FMLCommonHandler.instance().bus().register(new NumenPocRunner());
+        MinecraftForge.EVENT_BUS.register(new BodyEventListener());
     }
 
     public void postInit(FMLPostInitializationEvent event) {}
@@ -48,7 +62,7 @@ public class CommonProxy {
     }
 
     public void serverStarted(FMLServerStartedEvent event) {
-        ServerLifecycle.fireStarted(cpw.mods.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance());
+        ServerLifecycle.fireStarted(FMLCommonHandler.instance().getMinecraftServerInstance());
     }
 
     public void serverStopped(FMLServerStoppedEvent event) {
@@ -64,8 +78,51 @@ public class CommonProxy {
                 return;
             }
             UUID playerId = event.player.getUniqueID();
+            NumenPlayer.OwnerHitTracker.clear(playerId);
             Presence.left(playerId);
             NumenNetwork.disconnected(playerId);
+        }
+    }
+
+    public static final class CompanionClientTicker {
+
+        @SubscribeEvent
+        public void onServerTick(TickEvent.ServerTickEvent event) {
+            if (event.phase != TickEvent.Phase.END) {
+                return;
+            }
+            MinecraftServer server = MinecraftServer.getServer();
+            if (server == null || server.isServerStopped()) {
+                return;
+            }
+            List<EntityPlayerMP> players = server.getConfigurationManager().playerEntityList;
+            for (int i = 0; i < players.size(); i++) {
+                EntityPlayerMP player = players.get(i);
+                if (player instanceof NumenPlayer np) {
+                    np.fakeClient().answer();
+                }
+            }
+        }
+    }
+
+    public static final class BodyEventListener {
+
+        @SubscribeEvent
+        public void onLivingHurt(LivingHurtEvent event) {
+            if (event.entityLiving instanceof EntityPlayerMP player && !(player instanceof NumenPlayer)
+                && event.source != null && event.source.getEntity() != null && event.entityLiving.worldObj != null) {
+                NumenPlayer.OwnerHitTracker.record(
+                    player.getUniqueID(),
+                    event.source.getEntity(),
+                    event.entityLiving.worldObj.getTotalWorldTime());
+            }
+        }
+
+        @SubscribeEvent
+        public void onDestroyItem(PlayerDestroyItemEvent event) {
+            if (event.entityPlayer instanceof NumenPlayer np && event.original != null && event.original.getItem() != null) {
+                np.recordBrokenGear(event.original.getItem(), EquipSlot.MAINHAND);
+            }
         }
     }
 }

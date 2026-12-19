@@ -9,13 +9,43 @@ import net.minecraftforge.common.util.ForgeDirection;
  */
 public enum Direction {
 
-    DOWN(0, 1, 0, -1, 0, "down", ForgeDirection.DOWN),
-    UP(1, 0, 0, 1, 0, "up", ForgeDirection.UP),
-    NORTH(2, 3, 0, 0, -1, "north", ForgeDirection.NORTH),
-    SOUTH(3, 2, 0, 0, 1, "south", ForgeDirection.SOUTH),
-    WEST(4, 5, -1, 0, 0, "west", ForgeDirection.WEST),
-    EAST(5, 4, 1, 0, 0, "east", ForgeDirection.EAST);
+    DOWN(0, 1, 0, -1, 0, "down", ForgeDirection.DOWN, Axis.Y, AxisDirection.NEGATIVE),
+    UP(1, 0, 0, 1, 0, "up", ForgeDirection.UP, Axis.Y, AxisDirection.POSITIVE),
+    NORTH(2, 3, 0, 0, -1, "north", ForgeDirection.NORTH, Axis.Z, AxisDirection.NEGATIVE),
+    SOUTH(3, 2, 0, 0, 1, "south", ForgeDirection.SOUTH, Axis.Z, AxisDirection.POSITIVE),
+    WEST(4, 5, -1, 0, 0, "west", ForgeDirection.WEST, Axis.X, AxisDirection.NEGATIVE),
+    EAST(5, 4, 1, 0, 0, "east", ForgeDirection.EAST, Axis.X, AxisDirection.POSITIVE);
 
+    public enum Axis {
+        X,
+        Y,
+        Z;
+
+        public double choose(double x, double y, double z) {
+            return switch (this) {
+                case X -> x;
+                case Y -> y;
+                case Z -> z;
+            };
+        }
+    }
+
+    public enum AxisDirection {
+        POSITIVE(1),
+        NEGATIVE(-1);
+
+        private final int step;
+
+        AxisDirection(int step) {
+            this.step = step;
+        }
+
+        public int step() {
+            return this.step;
+        }
+    }
+
+    public static final Direction[] VALUES = values();
     private static final Direction[] BY_INDEX = { DOWN, UP, NORTH, SOUTH, WEST, EAST };
 
     private final int index;
@@ -25,8 +55,11 @@ public enum Direction {
     private final int stepZ;
     private final String name;
     private final ForgeDirection forge;
+    private final Axis axis;
+    private final AxisDirection axisDirection;
 
-    Direction(int index, int oppositeIndex, int stepX, int stepY, int stepZ, String name, ForgeDirection forge) {
+    Direction(int index, int oppositeIndex, int stepX, int stepY, int stepZ, String name, ForgeDirection forge,
+        Axis axis, AxisDirection axisDirection) {
         this.index = index;
         this.oppositeIndex = oppositeIndex;
         this.stepX = stepX;
@@ -34,6 +67,8 @@ public enum Direction {
         this.stepZ = stepZ;
         this.name = name;
         this.forge = forge;
+        this.axis = axis;
+        this.axisDirection = axisDirection;
     }
 
     public int index() {
@@ -70,6 +105,27 @@ public enum Direction {
 
     public ForgeDirection toForge() {
         return this.forge;
+    }
+
+    public Axis axis() {
+        return this.axis;
+    }
+
+    public AxisDirection axisDirection() {
+        return this.axisDirection;
+    }
+
+    public static Direction getNearest(double x, double y, double z) {
+        Direction best = NORTH;
+        double bestDot = Double.NEGATIVE_INFINITY;
+        for (Direction dir : VALUES) {
+            double dot = x * dir.stepX + y * dir.stepY + z * dir.stepZ;
+            if (dot > bestDot) {
+                bestDot = dot;
+                best = dir;
+            }
+        }
+        return best;
     }
 
     public static Direction fromIndex(int index) {

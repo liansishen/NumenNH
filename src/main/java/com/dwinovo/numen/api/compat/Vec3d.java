@@ -13,6 +13,10 @@ public record Vec3d(double x, double y, double z) {
         return new Vec3d(pos.x() + 0.5D, pos.y() + 0.5D, pos.z() + 0.5D);
     }
 
+    public static Vec3d atBottomCenterOf(BlockPos pos) {
+        return new Vec3d(pos.x() + 0.5D, pos.y(), pos.z() + 0.5D);
+    }
+
     public static Vec3d fromMc(Vec3 vec) {
         return new Vec3d(vec.xCoord, vec.yCoord, vec.zCoord);
     }

@@ -8,6 +8,7 @@ import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings;
 
+import com.dwinovo.numen.api.compat.Vec3d;
 import com.mojang.authlib.GameProfile;
 
 /**
@@ -16,6 +17,10 @@ import com.mojang.authlib.GameProfile;
 public final class CompanionFactory {
 
     private CompanionFactory() {}
+
+    public static Vec3d findSafeSpawn(WorldServer world, Vec3d center) {
+        return SafeSpawn.findNear(world, center);
+    }
 
     public static NumenPlayer spawn(MinecraftServer server, UUID companionUuid, String name, UUID ownerUuid,
         WorldServer world, Double x, Double y, Double z) {
@@ -35,6 +40,7 @@ public final class CompanionFactory {
             player.playerNetServerHandler.setPlayerLocation(x, y, z, player.rotationYaw, player.rotationPitch);
         }
         player.setGameType(WorldSettings.GameType.SURVIVAL);
+        player.fakeClient().arrived();
         return player;
     }
 
