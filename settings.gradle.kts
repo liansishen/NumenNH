@@ -33,4 +33,5 @@ include(
     ":core:mcp",
     ":core:permission",
     ":core:ui",
+    ":core:bundle",
 )
