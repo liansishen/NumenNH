@@ -45,7 +45,7 @@ public record BlockState17(Block block, int meta) {
     }
 
     public boolean isAir() {
-        return this.block == Blocks.air || this.block.getMaterial() == Material.air;
+        return this.block == null || this.block == Blocks.air || this.block.getMaterial() == Material.air;
     }
 
     public boolean is(Block other) {
@@ -53,15 +53,15 @@ public record BlockState17(Block block, int meta) {
     }
 
     public Material material() {
-        return this.block.getMaterial();
+        return this.block == null ? Material.air : this.block.getMaterial();
     }
 
     public boolean isSolid() {
-        return this.block.getMaterial().isSolid();
+        return material().isSolid();
     }
 
     public boolean isLiquid() {
-        return this.block.getMaterial().isLiquid();
+        return material().isLiquid();
     }
 
     public boolean isReplaceable(IBlockAccess world, BlockPos pos) {
@@ -70,6 +70,31 @@ public record BlockState17(Block block, int meta) {
 
     public float hardness(World world, BlockPos pos) {
         return this.block.getBlockHardness(world, pos.x(), pos.y(), pos.z());
+    }
+
+    public Block getBlock() {
+        return this.block;
+    }
+
+    public boolean blocksMotion() {
+        return material().blocksMovement();
+    }
+
+    public boolean liquid() {
+        return material().isLiquid();
+    }
+
+    public FluidState17 getFluidState() {
+        return FluidState17.of(this);
+    }
+
+    public float getDestroySpeed(BlockGetter17 level, BlockPos pos) {
+        World raw = level != null ? level.rawWorld() : null;
+        try {
+            return this.block.getBlockHardness(raw, pos.x(), pos.y(), pos.z());
+        } catch (RuntimeException ignored) {
+            return this.block.getBlockHardness(null, 0, 0, 0);
+        }
     }
 
     public String key() {

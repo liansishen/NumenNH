@@ -39,11 +39,74 @@ public record BlockPos(int x, int y, int z) {
     }
 
     public long asLong() {
+        return asLong(this.x, this.y, this.z);
+    }
+
+    public static long asLong(int x, int y, int z) {
         long r = 0L;
-        r |= ((long) this.x & PACKED_X_MASK) << X_OFFSET;
-        r |= ((long) this.z & PACKED_Z_MASK) << Z_OFFSET;
-        r |= (long) this.y & PACKED_Y_MASK;
+        r |= ((long) x & PACKED_X_MASK) << X_OFFSET;
+        r |= ((long) z & PACKED_Z_MASK) << Z_OFFSET;
+        r |= (long) y & PACKED_Y_MASK;
         return r;
+    }
+
+    public static int getX(long packed) {
+        return (int) (packed << (64 - X_OFFSET - PACKED_X_LENGTH) >> (64 - PACKED_X_LENGTH));
+    }
+
+    public static int getY(long packed) {
+        return (int) (packed << (64 - PACKED_Y_LENGTH) >> (64 - PACKED_Y_LENGTH));
+    }
+
+    public static int getZ(long packed) {
+        return (int) (packed << (64 - Z_OFFSET - PACKED_Z_LENGTH) >> (64 - PACKED_Z_LENGTH));
+    }
+
+    public static long offset(long packed, int dx, int dy, int dz) {
+        return asLong(getX(packed) + dx, getY(packed) + dy, getZ(packed) + dz);
+    }
+
+    public static BlockPos containing(double x, double y, double z) {
+        return of(x, y, z);
+    }
+
+    public int getX() {
+        return this.x;
+    }
+
+    public int getY() {
+        return this.y;
+    }
+
+    public int getZ() {
+        return this.z;
+    }
+
+    public BlockPos offset(BlockPos other) {
+        return offset(other.x, other.y, other.z);
+    }
+
+    public BlockPos subtract(BlockPos other) {
+        return offset(-other.x, -other.y, -other.z);
+    }
+
+    public int distManhattan(BlockPos other) {
+        return Math.abs(this.x - other.x) + Math.abs(this.y - other.y) + Math.abs(this.z - other.z);
+    }
+
+    public double distToCenterSqr(double ox, double oy, double oz) {
+        double dx = this.x + 0.5D - ox;
+        double dy = this.y + 0.5D - oy;
+        double dz = this.z + 0.5D - oz;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    public double distToCenterSqr(Vec3d other) {
+        return distToCenterSqr(other.x(), other.y(), other.z());
+    }
+
+    public boolean closerThan(BlockPos other, double distance) {
+        return distSqr(other) < distance * distance;
     }
 
     public BlockPos offset(int dx, int dy, int dz) {
@@ -152,6 +215,18 @@ public record BlockPos(int x, int y, int z) {
             return this.z;
         }
 
+        public int getX() {
+            return this.x;
+        }
+
+        public int getY() {
+            return this.y;
+        }
+
+        public int getZ() {
+            return this.z;
+        }
+
         public Mutable set(int x, int y, int z) {
             this.x = x;
             this.y = y;
@@ -159,10 +234,36 @@ public record BlockPos(int x, int y, int z) {
             return this;
         }
 
+        public Mutable setY(int y) {
+            this.y = y;
+            return this;
+        }
+
+        public Mutable set(BlockPos base) {
+            this.x = base.x;
+            this.y = base.y;
+            this.z = base.z;
+            return this;
+        }
+
+        public Mutable set(long packed) {
+            this.x = BlockPos.getX(packed);
+            this.y = BlockPos.getY(packed);
+            this.z = BlockPos.getZ(packed);
+            return this;
+        }
+
         public Mutable setWithOffset(BlockPos base, Direction dir) {
             this.x = base.x + dir.stepX();
             this.y = base.y + dir.stepY();
             this.z = base.z + dir.stepZ();
+            return this;
+        }
+
+        public Mutable setWithOffset(BlockPos base, int dx, int dy, int dz) {
+            this.x = base.x + dx;
+            this.y = base.y + dy;
+            this.z = base.z + dz;
             return this;
         }
 
@@ -175,6 +276,17 @@ public record BlockPos(int x, int y, int z) {
             this.y += dir.stepY() * n;
             this.z += dir.stepZ() * n;
             return this;
+        }
+
+        public Mutable move(int dx, int dy, int dz) {
+            this.x += dx;
+            this.y += dy;
+            this.z += dz;
+            return this;
+        }
+
+        public long asLong() {
+            return BlockPos.asLong(this.x, this.y, this.z);
         }
 
         public BlockPos immutable() {

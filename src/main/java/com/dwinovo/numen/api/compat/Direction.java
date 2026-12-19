@@ -46,6 +46,7 @@ public enum Direction {
     }
 
     public static final Direction[] VALUES = values();
+    public static final Direction[] HORIZONTAL = { NORTH, SOUTH, WEST, EAST };
     private static final Direction[] BY_INDEX = { DOWN, UP, NORTH, SOUTH, WEST, EAST };
 
     private final int index;
@@ -88,6 +89,18 @@ public enum Direction {
     }
 
     public int stepZ() {
+        return this.stepZ;
+    }
+
+    public int getStepX() {
+        return this.stepX;
+    }
+
+    public int getStepY() {
+        return this.stepY;
+    }
+
+    public int getStepZ() {
         return this.stepZ;
     }
 

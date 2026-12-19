@@ -401,6 +401,8 @@ public final class NumenPocRunner {
         this.activeBody = respawnedNumen;
         NumenMod.LOG.info("[NUMEN-POC] Mixin respawnPlayer check passed: {}", respawnedNumen.getClass().getName());
 
+        checkPathingSnapshotAndSearch(server.worldServerForDimension(0), respawnedNumen);
+
         CompanionFactory.despawn(server, respawnedNumen);
         this.activeBody = null;
         if (server.getConfigurationManager().playerEntityList.contains(respawnedNumen)) {
@@ -415,6 +417,10 @@ public final class NumenPocRunner {
 
         NumenMod.LOG.info("[NUMEN-POC] ALL CHECKS PASSED");
         server.initiateShutdown();
+    }
+
+    private static void checkPathingSnapshotAndSearch(WorldServer overworld, NumenPlayer body) {
+        PathingPocSuite.verify(overworld, body);
     }
 
     private static void checkCommonToolsAndMcpResources() {

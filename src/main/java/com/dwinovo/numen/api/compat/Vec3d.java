@@ -13,6 +13,10 @@ public record Vec3d(double x, double y, double z) {
         return new Vec3d(pos.x() + 0.5D, pos.y() + 0.5D, pos.z() + 0.5D);
     }
 
+    public static Vec3d atCenterOf(BlockPos pos) {
+        return ofCenter(pos);
+    }
+
     public static Vec3d atBottomCenterOf(BlockPos pos) {
         return new Vec3d(pos.x() + 0.5D, pos.y(), pos.z() + 0.5D);
     }
@@ -45,6 +49,25 @@ public record Vec3d(double x, double y, double z) {
         return new Vec3d(this.x * factor, this.y * factor, this.z * factor);
     }
 
+    public Vec3d multiply(double mx, double my, double mz) {
+        return new Vec3d(this.x * mx, this.y * my, this.z * mz);
+    }
+
+    public double horizontalDistanceSqr() {
+        return this.x * this.x + this.z * this.z;
+    }
+
+    public double horizontalDistance() {
+        return Math.sqrt(horizontalDistanceSqr());
+    }
+
+    public Vec3d lerp(Vec3d to, double delta) {
+        return new Vec3d(
+            this.x + (to.x - this.x) * delta,
+            this.y + (to.y - this.y) * delta,
+            this.z + (to.z - this.z) * delta);
+    }
+
     public double lengthSqr() {
         return this.x * this.x + this.y * this.y + this.z * this.z;
     }
@@ -70,9 +93,13 @@ public record Vec3d(double x, double y, double z) {
     }
 
     public double distanceToSqr(Vec3d other) {
-        double dx = this.x - other.x;
-        double dy = this.y - other.y;
-        double dz = this.z - other.z;
+        return distanceToSqr(other.x, other.y, other.z);
+    }
+
+    public double distanceToSqr(double ox, double oy, double oz) {
+        double dx = this.x - ox;
+        double dy = this.y - oy;
+        double dz = this.z - oz;
         return dx * dx + dy * dy + dz * dz;
     }
 
