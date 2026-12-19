@@ -6,14 +6,9 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
 
-import com.dwinovo.numen.api.CompanionEvent;
-import com.dwinovo.numen.api.NumenPaths;
-import com.dwinovo.numen.api.NumenPlugins;
+import com.dwinovo.numen.api.CommonClass;
 import com.dwinovo.numen.api.compat.EquipSlot;
 import com.dwinovo.numen.api.compat.ServerMainThread;
-import com.dwinovo.numen.api.config.ConfigMigrations;
-import com.dwinovo.numen.api.database.WorldDatabase;
-import com.dwinovo.numen.api.entity.CompanionRegistry;
 import com.dwinovo.numen.api.entity.CompanionStateWatch;
 import com.dwinovo.numen.api.entity.Companions;
 import com.dwinovo.numen.api.entity.FakeClient;
@@ -27,19 +22,12 @@ import com.dwinovo.numen.api.network.OwnedBody;
 import com.dwinovo.numen.api.network.payload.ConsentRequestPayload;
 import com.dwinovo.numen.api.owner.OwnerPresence;
 import com.dwinovo.numen.api.permission.Permission;
-import com.dwinovo.numen.api.permission.PermissionApi;
-import com.dwinovo.numen.api.permission.PermissionStore;
 import com.dwinovo.numen.api.platform.PlayerSessions;
 import com.dwinovo.numen.api.platform.ServerLifecycle;
 import com.dwinovo.numen.api.platform.forge.ForgePlatformHelper;
-import com.dwinovo.numen.api.script.BuiltinModules;
 import com.dwinovo.numen.api.seat.ServerSeats;
 import com.dwinovo.numen.api.task.CompanionTickDispatcher;
-import com.dwinovo.numen.api.task.TaskApi;
 import com.dwinovo.numen.api.task.Timers;
-import com.dwinovo.numen.api.task.chain.FloatChain;
-import com.dwinovo.numen.api.task.chain.SpeakingLookChain;
-import com.dwinovo.numen.api.task.reflex.ReflexRegistry;
 import com.dwinovo.numen.poc.NumenPocCommand;
 import com.dwinovo.numen.poc.NumenPocRunner;
 
@@ -56,18 +44,10 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 
 public class CommonProxy {
 
-    private static volatile boolean hostRegistered;
-
     public void preInit(FMLPreInitializationEvent event) {
         NumenMod.LOG.info("Numen GTNH initializing at version {}", Tags.VERSION);
         ForgePlatformHelper.setConfigDir(event.getModConfigurationDirectory().toPath());
-        ConfigMigrations.run(NumenPaths.config());
-        WorldDatabase.register();
-        // 严格排在 WorldDatabase.register() 之后，确保先开库再加载名册、权限、定时与座位。
-        CompanionRegistry.register();
-        PermissionStore.register();
-        Timers.register();
-        ServerSeats.register();
+        CommonClass.init();
 
         Permission.installGate();
         NumenEvents.installBodyHooks();
@@ -88,23 +68,6 @@ public class CommonProxy {
         NumenPlayer.setDeathCallback(Companions::onDeath);
 
         NumenNetwork.register();
-        registerHostOnce();
-    }
-
-    private static synchronized void registerHostOnce() {
-        if (hostRegistered) {
-            return;
-        }
-        hostRegistered = true;
-        NumenPlugins.registerHost(n -> {
-            n.api(PermissionApi.class);
-            n.api(TaskApi.class);
-            n.module("geometry", BuiltinModules.classpath("numen/modules/numen/geometry.lua"));
-            n.on(CompanionEvent.DEATH, CompanionTickDispatcher::clearActiveTask);
-            n.on(CompanionEvent.REMOVE, CompanionTickDispatcher::onCompanionRemoved);
-        });
-        ReflexRegistry.register(new SpeakingLookChain());
-        ReflexRegistry.register(new FloatChain());
     }
 
     public void init(FMLInitializationEvent event) {

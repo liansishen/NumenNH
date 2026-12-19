@@ -1,5 +1,6 @@
 package com.dwinovo.numen.poc;
 
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
@@ -27,6 +28,9 @@ import net.minecraft.world.WorldServer;
 
 import com.dwinovo.lua.LuaSandbox;
 import com.dwinovo.numen.NumenMod;
+import com.dwinovo.numen.api.agent.request.SystemPromptComposer;
+import com.dwinovo.numen.api.agent.tool.TodoTool;
+import com.dwinovo.numen.api.agent.tool.ToolRegistry;
 import com.dwinovo.numen.api.ai.AiLog;
 import com.dwinovo.numen.api.compat.BlockPos;
 import com.dwinovo.numen.api.compat.BlockState17;
@@ -47,6 +51,7 @@ import com.dwinovo.numen.api.entity.Controls;
 import com.dwinovo.numen.api.entity.Harvest;
 import com.dwinovo.numen.api.entity.Mouse;
 import com.dwinovo.numen.api.entity.NumenPlayer;
+import com.dwinovo.numen.api.mcp.server.ExternalHost;
 import com.dwinovo.numen.api.network.Fragments;
 import com.dwinovo.numen.api.network.Wire;
 import com.dwinovo.numen.api.permission.PermissionStore;
@@ -60,7 +65,11 @@ import com.dwinovo.numen.api.scene.SceneReader;
 import com.dwinovo.numen.api.scene.SceneReply;
 import com.dwinovo.numen.api.scene.SceneRequest;
 import com.dwinovo.numen.api.scene.SceneService;
+import com.dwinovo.numen.api.script.BuiltinModules;
+import com.dwinovo.numen.api.sdk.ApiDocs;
+import com.dwinovo.numen.api.seat.Catalog;
 import com.dwinovo.numen.api.seat.SeatState;
+import com.dwinovo.numen.api.task.reflex.ReflexRegistry;
 import com.dwinovo.numen.api.seat.ServerSeats;
 import com.dwinovo.numen.permission.Edit;
 import com.dwinovo.numen.permission.Tier;
@@ -402,9 +411,39 @@ public final class NumenPocRunner {
         }
 
         checkServerSeatsSceneAndCompanions(server);
+        checkCommonToolsAndMcpResources();
 
         NumenMod.LOG.info("[NUMEN-POC] ALL CHECKS PASSED");
         server.initiateShutdown();
+    }
+
+    private static void checkCommonToolsAndMcpResources() {
+        if (ToolRegistry.size() < 9 || ToolRegistry.resolve(TodoTool.NAME) == null) {
+            throw new AssertionError("CommonClass.registerTools incomplete: size=" + ToolRegistry.size());
+        }
+        if (BuiltinModules.get("numen.geometry") == null) {
+            throw new AssertionError("CommonClass.registerBundledContent did not load numen.geometry");
+        }
+        try (InputStream in = ExternalHost.class.getResourceAsStream("/numen_mcp_icon.png")) {
+            if (in == null) {
+                throw new AssertionError("Missing /numen_mcp_icon.png resource on classpath");
+            }
+            byte[] header = in.readNBytes(8);
+            byte[] pngMagic = new byte[] { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+            if (!Arrays.equals(header, pngMagic)) {
+                throw new AssertionError("Invalid PNG header for /numen_mcp_icon.png");
+            }
+        } catch (Exception e) {
+            throw new AssertionError("Failed reading /numen_mcp_icon.png", e);
+        }
+        String prompt = SystemPromptComposer.compose(
+            "You are Poc.",
+            new Catalog("poc", ApiDocs.namespaces(UUID.randomUUID()), ReflexRegistry.descriptions()),
+            "");
+        if (!prompt.contains("Lua API:") || !prompt.contains("You are Poc.")) {
+            throw new AssertionError("SystemPromptComposer missing expected sections: " + prompt);
+        }
+        NumenMod.LOG.info("[NUMEN-POC] CommonClass tools, bundled modules & MCP resources OK");
     }
 
     private static void checkServerSeatsSceneAndCompanions(MinecraftServer server) {
