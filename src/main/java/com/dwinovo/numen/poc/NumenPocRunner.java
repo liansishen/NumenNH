@@ -12,6 +12,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -46,9 +47,17 @@ import com.dwinovo.numen.api.entity.Mouse;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 import com.dwinovo.numen.api.network.Fragments;
 import com.dwinovo.numen.api.network.Wire;
+import com.dwinovo.numen.api.permission.PermissionStore;
 import com.dwinovo.numen.api.platform.Services;
+import com.dwinovo.numen.api.program.ClientTransport;
+import com.dwinovo.numen.api.program.ServerPrograms;
 import com.dwinovo.numen.api.records.PeopleBook;
 import com.dwinovo.numen.api.records.RosterBook;
+import com.dwinovo.numen.permission.Edit;
+import com.dwinovo.numen.permission.Tier;
+import com.dwinovo.numen.permission.Verb;
+import com.dwinovo.numen.script.ApiReply;
+import com.dwinovo.numen.script.ErrorKind;
 import com.dwinovo.numen.shaded.gson.JsonObject;
 import com.dwinovo.numen.shaded.gson.JsonParser;
 
@@ -66,12 +75,14 @@ public final class NumenPocRunner {
     private static final int START_TICK = 20;
     private static final int WALK_TICKS = 10;
     private static final int MAX_DIG_TICKS = 40;
+    private static final int MAX_LUA_TICKS = 60;
     private static final double MIN_WALK_DISTANCE = 0.1D;
 
     private enum State {
         IDLE,
         WALKING,
         DIGGING,
+        LUA_PROGRAM,
         DONE
     }
 
@@ -80,6 +91,8 @@ public final class NumenPocRunner {
     private int ticks;
     private int walkRemaining;
     private int digTicks;
+    private int luaTicks;
+    private final AtomicReference<String> luaReceipt = new AtomicReference<>();
 
     private UUID companionUuid;
     private UUID ownerUuid;
@@ -115,6 +128,12 @@ public final class NumenPocRunner {
                 }
             } else if (this.state == State.DIGGING) {
                 if (stepDigCheck(server)) {
+                    beginLuaProgramCheck();
+                    this.state = State.LUA_PROGRAM;
+                    this.luaTicks = 0;
+                }
+            } else if (this.state == State.LUA_PROGRAM) {
+                if (stepLuaProgramCheck()) {
                     runFinalChecksAndShutdown(server);
                     this.state = State.DONE;
                 }
@@ -221,6 +240,17 @@ public final class NumenPocRunner {
         body.inventory.mainInventory[0] = new ItemStack(Items.iron_shovel);
         body.inventory.currentItem = 0;
         body.look().at(this.digTarget.center());
+
+        PermissionStore permStore = PermissionStore.of(server, this.ownerUuid);
+        permStore.edit(this.companionUuid, new Edit.SetTier(Verb.BREAK, Tier.DENY));
+        Mouse.Strike blocked = body.mouse().dig(this.digTarget);
+        if (!(blocked instanceof Mouse.Strike.Refused refused)
+            || !(refused.reason() instanceof Mouse.Refusal.Denied)) {
+            throw new AssertionError("Expected Mouse.Strike.Refused(Denied) under Verb.BREAK=DENY, got " + blocked);
+        }
+        NumenMod.LOG.info("[NUMEN-POC] Permission DENY gate blocked Mouse.dig OK");
+        permStore.edit(this.companionUuid, new Edit.SetTier(Verb.BREAK, Tier.ALLOW));
+
         this.harvestLedger = body.harvest().open();
         NumenMod.LOG.info("[NUMEN-POC] BlockWriter placed dirt at {}, starting Mouse.dig()", this.digTarget);
     }
@@ -257,6 +287,55 @@ public final class NumenPocRunner {
         }
         if (this.digTicks >= MAX_DIG_TICKS) {
             throw new AssertionError("Mouse.dig timed out after " + MAX_DIG_TICKS + " ticks at " + this.digTarget);
+        }
+        return false;
+    }
+
+    private void beginLuaProgramCheck() {
+        NumenPlayer body = this.activeBody;
+        if (body == null) {
+            throw new AssertionError("activeBody is null during lua program check");
+        }
+        this.luaReceipt.set(null);
+        String code = """
+            local p = numen.geometry.pos(10, 64, -5)
+            local perms = numen.permissions()
+            local breakTier = "missing"
+            for _, row in ipairs(perms.verbs) do
+              if row.verb == "break" then
+                breakTier = row.tier
+              end
+            end
+            return "ok:" .. p.x .. "," .. p.y .. "," .. p.z .. ":" .. breakTier
+            """;
+        ClientTransport noopTransport = new ClientTransport() {
+
+            @Override
+            public void request(Request request, java.util.function.Consumer<String> done) {
+                done.accept(ApiReply.error(ErrorKind.FAILED, "no client in poc", null, null).toString());
+            }
+
+            @Override
+            public void cancel(String callId) {}
+        };
+        ServerPrograms.launch(body, "poc-lua", code, noopTransport, this.luaReceipt::set);
+    }
+
+    private boolean stepLuaProgramCheck() {
+        this.luaTicks++;
+        String receipt = this.luaReceipt.get();
+        if (receipt != null) {
+            JsonObject json = JsonParser.parseString(receipt).getAsJsonObject();
+            boolean success = json.has("success") && json.get("success").getAsBoolean();
+            String message = json.has("message") ? json.get("message").getAsString() : "";
+            if (!success || !message.contains("ok:10,64,-5:allow")) {
+                throw new AssertionError("ServerPrograms PoC unexpected receipt: " + receipt);
+            }
+            NumenMod.LOG.info("[NUMEN-POC] ServerPrograms + geometry.lua + numen.permissions() OK");
+            return true;
+        }
+        if (this.luaTicks >= MAX_LUA_TICKS) {
+            throw new AssertionError("ServerPrograms PoC timed out after " + MAX_LUA_TICKS + " ticks");
         }
         return false;
     }

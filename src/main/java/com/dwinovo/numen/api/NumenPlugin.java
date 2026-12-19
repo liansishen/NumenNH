@@ -1,0 +1,7 @@
+package com.dwinovo.numen.api;
+
+@FunctionalInterface
+public interface NumenPlugin {
+
+    void setup(NumenApi numen);
+}

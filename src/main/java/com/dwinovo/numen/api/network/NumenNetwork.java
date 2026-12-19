@@ -15,6 +15,7 @@ import com.dwinovo.numen.api.compat.net.Payload;
 import com.dwinovo.numen.api.compat.net.PayloadType;
 import com.dwinovo.numen.api.compat.net.StreamCodec;
 import com.dwinovo.numen.api.network.payload.ClientCapsPayload;
+import com.dwinovo.numen.api.network.payload.ConsentRequestPayload;
 import com.dwinovo.numen.api.network.payload.FragmentPayload;
 import com.dwinovo.numen.api.network.payload.HelloAckPayload;
 import com.dwinovo.numen.api.network.payload.HelloPayload;
@@ -177,5 +178,6 @@ public final class NumenNetwork {
         toServer(HelloPayload.TYPE, HelloPayload.STREAM_CODEC, HelloPayload::handle);
         toServer(ClientCapsPayload.TYPE, ClientCapsPayload.STREAM_CODEC, ClientCapsPayload::handle);
         toClient(HelloAckPayload.TYPE, HelloAckPayload.STREAM_CODEC, HelloAckPayload::handle);
+        toClient(ConsentRequestPayload.TYPE, ConsentRequestPayload.STREAM_CODEC, ConsentRequestPayload::handle);
     }
 }

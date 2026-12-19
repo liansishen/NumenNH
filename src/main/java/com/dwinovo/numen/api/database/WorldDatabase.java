@@ -20,7 +20,9 @@ import com.dwinovo.numen.api.db.Database;
 import com.dwinovo.numen.api.db.Schema;
 import com.dwinovo.numen.api.db.Tx;
 import com.dwinovo.numen.api.db.sqlite.SqliteBackend;
+import com.dwinovo.numen.api.entity.RosterLegacy;
 import com.dwinovo.numen.api.home.Homes;
+import com.dwinovo.numen.api.permission.PermissionLegacy;
 import com.dwinovo.numen.api.platform.ServerLifecycle;
 import com.dwinovo.numen.api.records.MemoryBook;
 import com.dwinovo.numen.api.records.PeopleBook;
@@ -29,6 +31,7 @@ import com.dwinovo.numen.api.records.RosterBook;
 import com.dwinovo.numen.api.records.StreamBook;
 import com.dwinovo.numen.api.records.TimerBook;
 import com.dwinovo.numen.api.social.Social;
+import com.dwinovo.numen.api.task.TimerLegacy;
 import com.dwinovo.numen.permission.PermissionBook;
 
 /**
@@ -51,6 +54,18 @@ public final class WorldDatabase {
             PeopleBook.SCHEMA);
     }
 
+    public static List<Schema> schemas(LegacySavedData legacy) {
+        return List.of(
+            StreamBook.schema(tx -> {}),
+            MemoryBook.SCHEMA,
+            QueueBook.SCHEMA,
+            RosterBook.schema(RosterLegacy.importFrom(legacy)),
+            TimerBook.schema(TimerLegacy.importFrom(legacy)),
+            PermissionBook.schema(PermissionLegacy.importFrom(legacy)),
+            Social.SCHEMA,
+            PeopleBook.SCHEMA);
+    }
+
     private record Open(MinecraftServer server, Database database) {}
 
     private static volatile Open current;
@@ -67,6 +82,11 @@ public final class WorldDatabase {
      * 在指定路径直接打开 8 张生产表，便于无头单元测试复用。
      */
     public static CompletableFuture<Database> openAt(Path dbFile, Path nativeDir, Executor executor) {
+        return openAt(dbFile, nativeDir, schemas(), executor);
+    }
+
+    private static CompletableFuture<Database> openAt(Path dbFile, Path nativeDir, List<Schema> schemas,
+        Executor executor) {
         try {
             if (dbFile.getParent() != null) {
                 Files.createDirectories(dbFile.getParent());
@@ -75,7 +95,7 @@ public final class WorldDatabase {
         } catch (IOException e) {
             return CompletableFuture.failedFuture(new IllegalStateException("Cannot prepare db dirs for " + dbFile, e));
         }
-        return Database.open(new SqliteBackend(dbFile, nativeDir), schemas(), executor);
+        return Database.open(new SqliteBackend(dbFile, nativeDir), schemas, executor);
     }
 
     public static void keep(Database database, String what, Consumer<Tx> change) {
@@ -110,7 +130,7 @@ public final class WorldDatabase {
         Path file = homes.world().resolve(FILE);
         Path nativeDir = homes.server().dir().resolve(NATIVE_DIR);
         try {
-            Database database = openAt(file, nativeDir, NumenIo.executor()).join();
+            Database database = openAt(file, nativeDir, schemas(LegacySavedData.of(server)), NumenIo.executor()).join();
             current = new Open(server, database);
         } catch (CompletionException e) {
             throw new IllegalStateException("Cannot open the world database " + file, e.getCause());

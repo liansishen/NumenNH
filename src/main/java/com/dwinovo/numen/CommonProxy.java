@@ -1,6 +1,5 @@
 package com.dwinovo.numen;
 
-import java.util.List;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -10,16 +9,26 @@ import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
 
 import com.dwinovo.numen.api.NumenPaths;
+import com.dwinovo.numen.api.NumenPlugins;
 import com.dwinovo.numen.api.compat.EquipSlot;
 import com.dwinovo.numen.api.compat.ServerMainThread;
 import com.dwinovo.numen.api.config.ConfigMigrations;
 import com.dwinovo.numen.api.database.WorldDatabase;
 import com.dwinovo.numen.api.entity.CompanionRegistry;
 import com.dwinovo.numen.api.entity.NumenPlayer;
+import com.dwinovo.numen.api.entity.Vigil;
+import com.dwinovo.numen.api.event.NumenEvents;
 import com.dwinovo.numen.api.network.NumenNetwork;
 import com.dwinovo.numen.api.owner.Presence;
+import com.dwinovo.numen.api.permission.Permission;
+import com.dwinovo.numen.api.permission.PermissionApi;
+import com.dwinovo.numen.api.permission.PermissionStore;
 import com.dwinovo.numen.api.platform.ServerLifecycle;
 import com.dwinovo.numen.api.platform.forge.ForgePlatformHelper;
+import com.dwinovo.numen.api.script.BuiltinModules;
+import com.dwinovo.numen.api.task.CompanionTickDispatcher;
+import com.dwinovo.numen.api.task.TaskApi;
+import com.dwinovo.numen.api.task.Timers;
 import com.dwinovo.numen.poc.NumenPocCommand;
 import com.dwinovo.numen.poc.NumenPocRunner;
 
@@ -36,14 +45,38 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 
 public class CommonProxy {
 
+    private static volatile boolean hostRegistered;
+
     public void preInit(FMLPreInitializationEvent event) {
         NumenMod.LOG.info("Numen GTNH initializing at version {}", Tags.VERSION);
         ForgePlatformHelper.setConfigDir(event.getModConfigurationDirectory().toPath());
         ConfigMigrations.run(NumenPaths.config());
         WorldDatabase.register();
-        // 严格排在 WorldDatabase.register() 之后，确保先开库再加载名册。
+        // 严格排在 WorldDatabase.register() 之后，确保先开库再加载名册、权限与定时。
         CompanionRegistry.register();
+        PermissionStore.register();
+        Timers.register();
+        Permission.installGate();
+        NumenEvents.installBodyHooks();
+        Vigil.setEngagedProvider(CompanionTickDispatcher::engagedBy);
+        NumenPlayer.setDeathCallback(body -> {
+            CompanionTickDispatcher.holderDied(body);
+            CompanionTickDispatcher.clearActiveTask(body);
+        });
         NumenNetwork.register();
+        registerHostOnce();
+    }
+
+    private static synchronized void registerHostOnce() {
+        if (hostRegistered) {
+            return;
+        }
+        hostRegistered = true;
+        NumenPlugins.registerHost(n -> {
+            n.api(PermissionApi.class);
+            n.api(TaskApi.class);
+            n.module("geometry", BuiltinModules.classpath("numen/modules/numen/geometry.lua"));
+        });
     }
 
     public void init(FMLInitializationEvent event) {
@@ -95,13 +128,7 @@ public class CommonProxy {
             if (server == null || server.isServerStopped()) {
                 return;
             }
-            List<EntityPlayerMP> players = server.getConfigurationManager().playerEntityList;
-            for (int i = 0; i < players.size(); i++) {
-                EntityPlayerMP player = players.get(i);
-                if (player instanceof NumenPlayer np) {
-                    np.fakeClient().answer();
-                }
-            }
+            CompanionTickDispatcher.tick(server);
         }
     }
 
