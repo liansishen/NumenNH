@@ -32,7 +32,7 @@ import com.mojang.authlib.GameProfile;
 public final class ClientMc {
 
     private static final Executor MAIN_EXECUTOR = task -> {
-        Minecraft mc = Minecraft.getMinecraft();
+        Minecraft mc = mc();
         if (mc != null) {
             mc.func_152344_a(task);
         } else {
@@ -45,7 +45,11 @@ public final class ClientMc {
     private ClientMc() {}
 
     public static Minecraft mc() {
-        return Minecraft.getMinecraft();
+        try {
+            return Minecraft.getMinecraft();
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     public static FontRenderer font() {
@@ -63,7 +67,14 @@ public final class ClientMc {
 
     public static boolean isSameThread() {
         Minecraft mc = mc();
-        return mc == null || mc.func_152345_ab();
+        if (mc == null) {
+            return true;
+        }
+        try {
+            return mc.func_152345_ab();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public static int displayWidth() {

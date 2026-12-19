@@ -1,0 +1,133 @@
+package com.dwinovo.numen.api.client.screen;
+
+import com.dwinovo.numen.api.library.EntryId;
+import com.dwinovo.numen.api.mind.Slot;
+import com.dwinovo.numen.api.client.skin.SkinChoices;
+import com.dwinovo.numen.api.entity.SummonSetup;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * 一只同伴的配置草稿:人设、模型配置、声线、模式、皮肤五项,每项一个基线、一个此刻的值。召唤与编辑同伴那一页
+ * ({@link SetupPage})改的都是它。改过 = 此刻的值与基线不同;只有改过的项落下去。
+ *
+ * <p>值的样子:三项库绑定是条目的 {@link EntryId}({@code null} 是不绑),模式是 {@code Boolean}(创造为真),
+ * 皮肤是 {@link SkinChoices.Pick}({@code null} 是默认皮肤)。
+ */
+public final class SetupDraft {
+
+    /** 五项;三项库绑定对着它们的 {@link Slot}。 */
+    public enum Item {
+        PERSONA(Slot.PERSONA), PROVIDER(Slot.PROVIDER), VOICE(Slot.VOICE), MODE(null), SKIN(null);
+
+        private final Slot slot;
+
+        Item(Slot slot) {
+            this.slot = slot;
+        }
+
+        /** 库绑定的那一种;模式、皮肤是 {@code null}。 */
+        public Slot slot() {
+            return slot;
+        }
+    }
+
+    private final Map<Item, Object> base;
+    private final Map<Item, Object> now;
+
+    private SetupDraft(Map<Item, Object> base) {
+        this.base = base;
+        this.now = new EnumMap<>(base);
+    }
+
+    /**
+     * 召唤的基线 = 召唤时不写这一项实际会做的:三项库条目都不绑(没绑档案的她想不了事,没绑人设用默认的,没绑声线不出声),
+     * 第一次出生是生存({@code CompanionFactory} 加入时定的),皮肤是原版按她的 UUID 挑的默认皮肤。
+     */
+    public static SetupDraft summonDefaults() {
+        Map<Item, Object> base = new EnumMap<>(Item.class);
+        base.put(Item.PERSONA, null);
+        base.put(Item.PROVIDER, null);
+        base.put(Item.VOICE, null);
+        base.put(Item.MODE, Boolean.FALSE);
+        base.put(Item.SKIN, null);
+        return new SetupDraft(base);
+    }
+
+    /**
+     * 编辑的基线 = 她此刻的样子:三项绑定照她的状态({@code null} 是没绑)。皮肤不在草稿里:编辑时选皮肤卡里选定就是当场换。
+     */
+    public static SetupDraft current(EntryId persona, EntryId provider, EntryId voice, boolean creative) {
+        Map<Item, Object> base = new EnumMap<>(Item.class);
+        base.put(Item.PERSONA, persona);
+        base.put(Item.PROVIDER, provider);
+        base.put(Item.VOICE, voice);
+        base.put(Item.MODE, creative);
+        base.put(Item.SKIN, null);
+        return new SetupDraft(base);
+    }
+
+    /** 这一项此刻的值。 */
+    public Object value(Item item) {
+        return now.get(item);
+    }
+
+    /** 这一项的基线。 */
+    public Object base(Item item) {
+        return base.get(item);
+    }
+
+    public void set(Item item, Object value) {
+        now.put(item, value);
+    }
+
+    public boolean changed(Item item) {
+        return !Objects.equals(base.get(item), now.get(item));
+    }
+
+    /** 回到基线。 */
+    public void reset(Item item) {
+        now.put(item, base.get(item));
+    }
+
+    /** 改过的项,按 {@link Item} 的次序。 */
+    public List<Item> changes() {
+        List<Item> out = new ArrayList<>();
+        for (Item item : Item.values()) {
+            if (changed(item)) {
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
+    public SkinChoices.Pick skin() {
+        return (SkinChoices.Pick) now.get(Item.SKIN);
+    }
+
+    /** 随召唤请求发给服务端的那一项:模式,只有改过的;没改的服务端照不指定时的规矩办,和基线是同一回事。 */
+    public SummonSetup summonSetup() {
+        return new SummonSetup(changed(Item.MODE) ? (Boolean) now.get(Item.MODE) : null);
+    }
+
+    /** 召唤时选的皮肤,她到达后由这台电脑穿上;没改(默认皮肤)是 {@code null}。 */
+    public SkinChoices.Pick summonSkin() {
+        return changed(Item.SKIN) ? skin() : null;
+    }
+
+    /** 改过的库绑定({@code 命名空间:名字}):绑定在主人这台电脑上、她的大脑里,她到达后由客户端落下。 */
+    public Map<Slot, String> bindings() {
+        Map<Slot, String> entries = new EnumMap<>(Slot.class);
+        for (Item item : changes()) {
+            Object value = now.get(item);
+            if (item.slot() != null && value != null) {
+                entries.put(item.slot(), value.toString());
+            }
+        }
+        return entries;
+    }
+}
