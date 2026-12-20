@@ -37,10 +37,10 @@ final class CropsNHGuide {
             - `cropsnh.apply` applies `fertilizer`, `weed_ex`, or `cure` (up to 10 times).
 
             ## Typical Breeding Loop
-            1. Check soils, sub-soils (`y-2`), requirements, and single-step parents with `cropsnh.search_crops` and `cropsnh.crop_info`.
-            2. Place sticks via `cropsnh.place_sticks` and plant parent seeds via `cropsnh.plant`. Keep from sprinting or falling on sticks to prevent trampling.
-            3. Apply fertilizer via `cropsnh.apply` on Tier 5+ crops or breeding parents, and spray `weed_ex` on cross sticks.
-            4. Poll `cropsnh.scan`: clear weeds with `cropsnh.weed`, cure sick crops with `cropsnh.apply`, and scan every `needs_lens` sprout with `cropsnh.scan_lens`.
+            1. Check soils, sub-soils (`y-2`), requirements, and single-step parents with `cropsnh.search_crops` and `cropsnh.crop_info`. Note that `direct_mutations_to` entries expose `parents` and `output`.
+            2. Place sticks via `cropsnh.place_sticks` (pass `{cross = true}` as the second table argument for double cross sticks, not a boolean) and plant parent seeds via `cropsnh.plant`. Keep from sprinting or falling on sticks to prevent trampling. All position arguments take a single table `{x = ..., y = ..., z = ...}` (e.g., `minecraft.block({x = 1, y = 4, z = 1})`).
+            3. Place torches (`minecraft:torch`) around the farm so nighttime light stays at least 9 (`Needs a light level of 9 or higher`) when the companion cannot skip night alone. Keep applying fertilizer via `cropsnh.apply` to maintain high stored fertility (manual cap is 100; higher fertility increases `growth_rate` and improves stat mutations), and spray `weed_ex` on cross sticks.
+            4. Poll `cropsnh.scan` in batches, keeping total `minecraft.wait` time inside a single `Lua` call under 60-90 seconds so external MCP clients do not hit their 3-minute per-call timeout. Clear weeds with `cropsnh.weed`, cure sick crops with `cropsnh.apply`, and scan every `needs_lens` sprout with `cropsnh.scan_lens`.
             5. Keep desired or higher-stat sprouts and harvest mature crops with `cropsnh.harvest`; clear unwanted sprouts with `cropsnh.uproot` and re-upgrade to cross sticks.
 
             ## Example

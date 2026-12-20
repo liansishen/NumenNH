@@ -28,15 +28,17 @@ description: ForestryMC 蜜蜂杂交、基因分析、提纯与蜂箱自动化�
 2. **检查并准备材料**
    - 确认携带 `Forestry:beealyzer`、足量 `Forestry:honeyDrop`/`Forestry:honeydew`、目标公主蜂、雄蜂，以及必要框架（`Forestry:frameUntreated` / `frameImpregnated` / `frameProven`）。
    - 若缺目标亲本且附近有野生蜂巢，可提醒主人或持 `Forestry:scoop` 采集对应群系蜂巢。
-3. **放蜂与装框架**
-   - 仅当要筛选隐性基因或纯种时先分析，再调用 `forestry.put_bee(pos, {role = ..., ...})` 放入公主蜂（槽 0）与雄蜂（槽 1）。
-   - 在 `Apiary` 中可通过 `forestry.put_frame(pos, {count = ...})` 装配框架加速周期或提高突变率。
-4. **排查停工报错**
+3. **快捷开箱：放蜂与装框架**
+   - 将蜂箱摆放在露天平地（正上方无遮挡避免 `noSky`），并在周围摆放匹配 `flower_type` 的花朵（避免 `noFlower`）。
+   - 先调用 `forestry.list_bees` 读取背包精确槽位（0–35），再用 `forestry.put_bee(pos, {role = "princess", slot = ...})` / `forestry.put_bee(pos, {role = "drone", slot = ...})` 快速放入公主蜂（槽 0）与雄蜂（槽 1）。
+   - 在 `Apiary` 中可通过 `forestry.put_frame(pos, {count = 3})` 一次性装满空框架槽以加速周期或提高突变率。
+4. **排查停工报错与防超时轮询**
+   - 在 `Lua` 中使用 `minecraft.wait` 轮询蜂箱进度时，将单次 `Lua` 总等待时间控制在 **60–90 秒**以内并返回状态，避免触及外部 MCP 客户端约 3 分钟的单次调用硬超时。
    - 定期调用 `forestry.inspect_housing(pos)` 或 `forestry.scan_housings({filter = "error"})`，按报错逐项修复：
      - `noFlower`：在蜂箱周围放置对应 `flower_type` 的花朵/植物（如原版花、仙人掌、蘑菇、藤蔓等）。
      - `noSky`：清除蜂箱正上方遮挡天空的方块（或改用具备 `cave_dwelling` 基因的蜜蜂）。
      - `isRaining`：雨天暂停，等待天晴、遮棚配合 `cave_dwelling`，或培育 `tolerant_flyer` 基因。
-     - `notDay` / `notNight`：等待对应昼夜，或培育 `nocturnal` 基因。
+     - `notDay` / `notNight`：`nocturnal = false` 的蜜蜂遇黑夜报 `notDay` 暂停属正常机制，保持 60–90 秒轮询节拍等待次日自动复工（或培育 `nocturnal` 基因）。
      - `tooHot` / `tooCold` / `tooHumid` / `tooArid`：迁移至匹配温湿度群系、拓展 `temperature_tolerance`/`humidity_tolerance`，或使用大型蜂巢调温湿。
      - `noSpace`：立刻调用 `forestry.take_products(pos, {kind = "all"})` 清空产物槽（槽 2–8）。
 5. **收货与迭代筛选**

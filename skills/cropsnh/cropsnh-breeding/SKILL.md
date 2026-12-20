@@ -35,24 +35,30 @@ description: CropsNH 2.1.x 作物杂交培育、植物透镜扫描分析、防�
 | `cropsnh.uproot(pos, [{use_spade}])` | 安全左键拔除作物或降级双杂交架，保留单作物架方块 |
 | `cropsnh.apply(pos, kind, [{item, times}])` | 施用 `fertilizer`、`weed_ex` 或 `cure`（`times` 1～10，真实消耗物品/耐久） |
 
+- **参数与字段速查提示**：
+  - 所有坐标参数均须传单个表 `{x = ..., y = ..., z = ...}`（例如 `minecraft.block({x = 1, y = 4, z = 1})`），不要拆成 3 个数字参数。
+  - `cropsnh.place_sticks(pos, {cross = true})` 的第二个参数是选项表，不要传布尔值 `true`。
+  - `cropsnh.crop_info` 的 `direct_mutations_to` 条目包含 `parents` 与 `output` 字段。
+
 ## 给定目标与材料后的标准培育流程
 
 1. **图鉴与条件核对**：
    - 先调用 `cropsnh.search_crops` 与 `cropsnh.crop_info` 确认目标作物及亲本的土壤（`soils`）、副土壤（`sub_soils`，位于 `y-2`）、生长需求（`growth_requirements`）、喜好群系与替代种子（如小麦种子、胡萝卜可直接种）。
    - 查看 `direct_mutations_to` 确认该步杂交是否标有 `machine_only = true`（仅限 Crop Breeder 机器合成，架上无法杂交）。
    - 不做多步杂交树反推，按主人提供的亲本材料或单步 NEI 配方逐级推进。
-2. **田地规划与防踩踏**：
+2. **田地规划、照明与防踩踏**：
    - 推荐棋盘式布局：水源居中，周围湿润耕地按“亲本—双杂交架—亲本”交替布置，外围保留石块/台阶走道。
+   - **夜间照明 ≥ 9**：常规作物要求光照 ≥ 9（`Needs a light level of 9 or higher`）；在多人或同伴无法单独跳夜的世界中，应在田边插上火把（`minecraft:torch`）保证昼夜连续生长。
    - **严禁在作物架上奔跑或从高处跳落**（会踩踏破坏作物架并把耕地踩回泥土）；若目标作物需要副土壤，先在 `y-2` 预埋对应方块。
-3. **铺架、种亲本与施肥防护**：
+3. **铺架、种亲本与高肥防护**：
    - 调用 `cropsnh.place_sticks` 铺设亲本单架并用 `cropsnh.plant` 种下亲本。
-   - 对 **Tier 5 及以上**作物及参与杂交的亲本，按需调用 `cropsnh.apply(p, "fertilizer", {times = 1})` 补充营养（缺营养会生病；亲本维持高肥可提高杂交属性正变异期望）。
+   - 对 **Tier 5 及以上**作物及参与杂交的亲本，按需定期调用 `cropsnh.apply(p, "fertilizer", {times = 1})` 补充营养（人工施肥上限 100；缺营养会生病，且维持高肥力可加快 `growth_rate` 并提高杂交属性正变异期望）。
    - 在相邻亲本中间调用 `cropsnh.place_sticks(crossPos, {cross = true})` 铺设双杂交架，并喷洒 `cropsnh.apply(crossPos, "weed_ex", {times = 2})` 防止空架长出杂草。
-4. **巡田监控循环**：
-   - 定期调用 `cropsnh.scan({radius = 12})` 检查汇总计数：
-     - `weed_count > 0`：立即对 `filter = "weeds"` 格调用 `cropsnh.weed(pos)` 除草（防止蔓延和传染病害）。
-     - `sick_count > 0`：立即对 `filter = "sick"` 格调用 `cropsnh.apply(pos, "cure")` 治病并补肥。
-     - `unanalyzed_count > 0`：对每个 `needs_lens == true` 的新苗立即调用 `cropsnh.scan_lens(pos)` 鉴定品种与 `G/Ga/R`。
+4. **巡田监控循环（防超时节拍）**：
+   - 定期调用 `cropsnh.scan({radius = 12})` 检查汇总计数；在 `Lua` 内使用 `minecraft.wait` 轮询时，将单次 `Lua` 的总等待时间控制在 **60–90 秒**以内并返回当前快照，避免触及外部 MCP 客户端约 3 分钟的单次调用硬超时。
+   - `weed_count > 0`：立即对 `filter = "weeds"` 格调用 `cropsnh.weed(pos)` 除草（防止蔓延和传染病害）。
+   - `sick_count > 0`：立即对 `filter = "sick"` 格调用 `cropsnh.apply(pos, "cure")` 治病并补肥。
+   - `unanalyzed_count > 0`：对每个 `needs_lens == true` 的新苗立即调用 `cropsnh.scan_lens(pos)` 鉴定品种与 `G/Ga/R`。
 5. **筛选、扩繁与保种**：
    - **命中目标品种或属性更高的新苗**：保留并继续施肥培育；成熟后用 `cropsnh.harvest(pos)`（默认用强化铲多产种子）收获并拾取已分析种袋。
    - **杂出无用或低属性新苗**：确认不会误拔唯一亲本后，调用 `cropsnh.uproot(pos)` 拔除（保留单架），再 `cropsnh.place_sticks(pos, {cross = true})` 升回双架并按需补喷 `weed_ex` 继续杂交。

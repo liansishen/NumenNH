@@ -37,10 +37,10 @@ final class ForestryGuide {
 
             ## Typical Breeding Loop
             1. Check target species single-step parents, products, and climate via `forestry.search_species` and `forestry.species_info`.
-            2. Place matching princess and drone into an Apiary with `forestry.put_bee`, optionally install frames via `forestry.put_frame`.
-            3. Check `forestry.inspect_housing` or `forestry.scan_housings` for blocking errors (`noFlower`, `noSky`, `isRaining`, `notDay`, `tooHot`, `tooCold`, `tooHumid`, `tooArid`, `noSpace`).
-            4. Collect offspring and combs with `forestry.take_products`.
-            5. Analyze newly bred bees selectively with `forestry.analyze_bee` to read active/inactive chromosomes and pick the best pair for the next generation.
+            2. Place Apiaries in open air (clear sky overhead to avoid `noSky`) with matching flowers nearby (to avoid `noFlower`). Use `forestry.list_bees` to read exact inventory slots, then populate princess (`role = "princess"`) and drone (`role = "drone"`) with `forestry.put_bee` and install frames via `forestry.put_frame` (e.g., `{count = 3}`).
+            3. Check `forestry.inspect_housing` or `forestry.scan_housings` for blocking errors (`noFlower`, `noSky`, `isRaining`, `notDay`, `tooHot`, `tooCold`, `tooHumid`, `tooArid`, `noSpace`). Bees with `nocturnal = false` normally pause with `notDay` at night and resume next morning.
+            4. While polling progress in `Lua`, keep total `minecraft.wait` time under 60-90 seconds per call so external MCP clients do not hit their 3-minute per-call timeout.
+            5. Collect offspring and combs with `forestry.take_products`. Analyze newly bred bees selectively with `forestry.analyze_bee` to read active/inactive chromosomes and pick the best pair for the next generation.
 
             ## Example
             ```lua

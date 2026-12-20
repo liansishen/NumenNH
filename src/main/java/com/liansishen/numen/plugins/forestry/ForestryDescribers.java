@@ -200,7 +200,7 @@ final class ForestryDescribers {
                 Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty());
         }
-        if ("forestry.core.tiles.TileAnalyzer".equals(te.getClass().getName())) {
+        if (te != null && "forestry.core.tiles.TileAnalyzer".equals(te.getClass().getName())) {
             // 通过通用接口读取，避免编译期触发 TileAnalyzer 可选 BuildCraft 接口解析
             int honeyMb = 0;
             int capMb = 0;
