@@ -25,6 +25,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `minecraft` | 原版（内置核心插件） | 双端 | 已适配 | 21 组 Lua 工具 API、16 类长时任务执行器、4 条生存本能链、1.7.10 寻路与调试渲染、60 份内置脚本/人设/技能资源 |
 | `nei` | `NotEnoughItems` | 客户端（按需启用） | 已适配 | `nei.recipes`、`nei.uses`、`nei.info`、`nei.search` 四个查询函数 |
+| `gregtech` | `gregtech` | 双端（按需启用） | 已适配 | GT 机器/多方块/蒸汽/矿石状态与扫描、ModularUI 1/2 容器槽位兼容、GT 工具耐久/电量/流体、一键取产物与虚拟编程电路 |
+| `tconstruct` | `TConstruct` | 双端（按需启用） | 已适配 | 匠魂工具真实耐久（`InfiTool`）/损毁/无耐久/强化详情与冶炼炉/铸造状态 |
 
 ### `minecraft`（内置核心内容插件）
 
@@ -48,6 +50,21 @@
   - `nei.info`：读取 NEI Information 标签页中的说明文本（自动去除格式代码）。
   - `nei.search`：按显示名、ID 或模组名搜索 NEI ItemList 中的物品与流体（覆盖 GT5 metadata 变体及 `fluid:<name>`）。
 - **当前限制**：暂不从 NEI 读取 EU/t、电压等级、炉温与加工耗时等机器配方扩展字段。
+
+### `gregtech`（GT5-Unofficial 联动插件）
+
+- 通过 `Gate#open("gregtech", "gregtech", ...)` 注册，未安装 GT5u 时零类加载跳过。
+- **通用容器兼容**：`ContainerSlots` 零硬依赖识别 ModularUI 1/2 包装的玩家背包槽、跳过幽灵槽并遵循容器 Shift-click 优先级（默认 `put` 自动避开 `special`/`charger`/`circuit`/`output` 槽）；`minecraft.put` / `minecraft.take` 支持 `{slot = ...}` 底层索引定位与 `mod:item:meta` 匹配；`minecraft.use_block` 支持 `{face = ...}` 指定点击面。
+- **物品与工具描述**：为 GT 元物品（如 `gt.metaitem.03@5535`）附加可读名称 `gt_name` 与矿辞材料 `gt_material`；为 `MetaGeneratedTool` 接入真实耐久协议（`durability_used` / `durability_max` / `durability_remaining` / `broken`）；读取电池/电动工具 EU 与流体容器内容。
+- **方块、管道与多方块描述**：`minecraft.block(pos)` 直接暴露 GT 矿石（材质/岩石/小矿/采掘等级）、管道连接（`gt_connections`）与机器/多方块（电压等级、修正后的 `gt_facing` 正面与 `gt_output_facing` 输出面、运行与进度、EU/蒸汽、蒸汽堵塞提示、虚拟编程电路号、多方块成型/维护问题与停机原因）。
+- **提供接口**：`gregtech.machine`、`gregtech.put`、`gregtech.take`、`gregtech.take_output`、`gregtech.fill_fluid`、`gregtech.drain_fluid`、`gregtech.set_circuit`、`gregtech.set_auto_output`、`gregtech.use_tool`、`gregtech.scan_ores`、`gregtech.scan_machines`。
+
+### `tconstruct`（Tinkers' Construct 联动插件）
+
+- 通过 `Gate#open("TConstruct", "tconstruct", ...)` 注册，未安装匠魂时零类加载跳过。
+- **真实耐久读取**：通过可扩展 `Questions.ITEM_DURABILITY` 协议读取 `InfiTool` 中的 `Damage` / `TotalDurability` / `Broken`，在 `minecraft.items()` 与 `<inventory>` 中直接显示真实耐久数值与损毁状态（不再显示原版归一化的 `/ 100`）。
+- **物品与方块描述**：工具附加 `tinker_*` 摘要字段（强化 X 无耐久、采掘等级、挖掘速度、剩余强化槽、弹药与 Flux RF 电量）；冶炼炉控制器与铸造台/盆暴露 `smeltery_*` / `casting_*` 状态。
+- **提供接口**：`tconstruct.inspect_tool`（返回真实耐久、部件材质、强化词条与完整属性）。
 
 ## 当前适配状态与限制
 
@@ -88,6 +105,6 @@
 
 - `src/main/java/com/hepdd/numen/`：GTNH 模组入口（`NumenMod`、`CommonProxy`、`ClientProxy`）、Mixin（`mixin/`）与实机自检套（`poc/`）。
 - `src/main/java/com/dwinovo/numen/api/`：与上游对齐的平台抽象、网络、UI、MCP、数据库与插件框架层（含 `META-INF/services/` SPI 实现）。
-- `src/main/java/com/dwinovo/numen/plugins/`：已适配插件实现（`minecraft/`、`nei/`）。
+- `src/main/java/com/dwinovo/numen/plugins/`：已适配插件实现（`minecraft/`、`nei/`、`gregtech/`、`tconstruct/`）。
 - `src/main/resources/`：`mcmod.info`、`mixins.numennh.json`、`assets/numennh/` 以及内置 `numen/`、`numen_minecraft/` 脚本与技能资源。
 - `core/`：上游引入的平台无关核心子模块（经 `:core:bundle` 打包并重定向 Gson / CommonMark / SLF4J）。

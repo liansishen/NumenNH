@@ -17,12 +17,28 @@ public final class Builtin {
             Services.platform()::isModLoaded,
             inJar -> Services.platform().modResource(NumenMod.MODID, inJar));
         gate.openClientMod("NotEnoughItems", "nei", () -> NeiOnForge::install);
+        gate.open("gregtech", "gregtech", () -> GregTechOnForge::install);
+        gate.open("TConstruct", "tconstruct", () -> TConstructOnForge::install);
     }
 
     private static final class NeiOnForge {
 
         static void install() {
             com.dwinovo.numen.plugins.nei.NumenNei.install();
+        }
+    }
+
+    private static final class GregTechOnForge {
+
+        static void install() {
+            com.dwinovo.numen.plugins.gregtech.NumenGregTech.install();
+        }
+    }
+
+    private static final class TConstructOnForge {
+
+        static void install() {
+            com.dwinovo.numen.plugins.tconstruct.NumenTConstruct.install();
         }
     }
 }
