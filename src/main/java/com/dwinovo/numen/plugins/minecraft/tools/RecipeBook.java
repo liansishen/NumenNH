@@ -1,5 +1,6 @@
 package com.dwinovo.numen.plugins.minecraft.tools;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -32,6 +33,8 @@ public final class RecipeBook {
 
     public static final int MAX_RECIPES = 40;
     private static final int MAX_LISTED_ITEMS = 8;
+    private static final Field ORE_WIDTH = findField(ShapedOreRecipe.class, "width");
+    private static final Field ORE_HEIGHT = findField(ShapedOreRecipe.class, "height");
 
     record IndexedCrafting(String id, IRecipe recipe, ItemStack output, int width, int height,
         List<List<ItemStack>> slots) {}
@@ -110,10 +113,8 @@ public final class RecipeBook {
             for (Object obj : inputs) {
                 slots.add(expandInput(obj));
             }
-            int size = inputs.length;
-            int w = size <= 4 ? 2 : 3;
-            int h = (size + w - 1) / w;
-            return new IndexedCrafting(id, raw, result, w, h, slots);
+            int[] dims = shapedOreDimensions(so);
+            return new IndexedCrafting(id, raw, result, dims[0], dims[1], slots);
         }
         if (raw instanceof ShapelessOreRecipe slo) {
             List<List<ItemStack>> slots = new ArrayList<>();
@@ -126,6 +127,34 @@ public final class RecipeBook {
             return new IndexedCrafting(id, raw, result, 0, 0, slots);
         }
         return null;
+    }
+
+    static int[] shapedOreDimensions(ShapedOreRecipe so) {
+        Object[] inputs = so.getInput();
+        int size = inputs == null ? 0 : inputs.length;
+        if (ORE_WIDTH != null && ORE_HEIGHT != null) {
+            try {
+                int w = ORE_WIDTH.getInt(so);
+                int h = ORE_HEIGHT.getInt(so);
+                if (w > 0 && h > 0 && w * h == size) {
+                    return new int[] { w, h };
+                }
+            } catch (IllegalAccessException ignored) {
+            }
+        }
+        int w = size <= 4 ? 2 : 3;
+        int h = size == 0 ? 0 : (size + w - 1) / w;
+        return new int[] { w, h };
+    }
+
+    private static Field findField(Class<?> type, String name) {
+        try {
+            Field f = type.getDeclaredField(name);
+            f.setAccessible(true);
+            return f;
+        } catch (NoSuchFieldException | SecurityException ignored) {
+            return null;
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -173,7 +202,10 @@ public final class RecipeBook {
             return "empty";
         }
         if (alts.size() == 1) {
-            return McRegistries.itemId(alts.get(0).getItem());
+            ItemStack only = alts.get(0);
+            String base = McRegistries.itemId(only.getItem());
+            int meta = only.getItemDamage();
+            return (meta > 0 && meta != OreDictionary.WILDCARD_VALUE) ? base + "@" + meta : base;
         }
         List<String> names = new ArrayList<>();
         int shown = Math.min(MAX_LISTED_ITEMS, alts.size());
@@ -191,7 +223,7 @@ public final class RecipeBook {
         Predicate<ItemStack> ignoredOut, java.util.function.BiPredicate<ItemStack, ItemStack> smeltPred) {
         List<Recipe> out = new ArrayList<>();
         int omitted = 0;
-        Map<Item, Integer> pool = CraftOps.poolOf(self.inventoryContainer, self);
+        Map<CraftOps.ItemKey, Integer> pool = CraftOps.poolOf(self.inventoryContainer, self);
         for (IndexedCrafting ic : allCrafting()) {
             if (!craftPred.test(ic)) {
                 continue;

@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.TreeSet;
 
 import net.minecraft.inventory.Container;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryCraftResult;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.inventory.Slot;
@@ -18,6 +19,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.oredict.OreDictionary;
 
 import com.dwinovo.numen.api.compat.McRegistries;
 import com.dwinovo.numen.api.entity.NumenPlayer;
@@ -35,6 +37,8 @@ import com.dwinovo.numen.script.ErrorKind;
 public final class CraftOps {
 
     private static final int MAX_BATCH = 64;
+
+    record ItemKey(Item item, int meta) {}
 
     private record Grid(int w, int h, int[] cells, int result) {}
 
@@ -75,10 +79,10 @@ public final class CraftOps {
             throw new ApiError(ErrorKind.FAILED, "cursor is holding items and no inventory slot is free", null);
         }
 
-        Map<Item, Integer> before = poolOf(menu, self);
+        Map<ItemKey, Integer> before = poolOf(menu, self);
         int outputCount = Math.max(1, ic.output().stackSize);
         int batch = feasibleBatch(nonEmpty, before, Math.min((want + outputCount - 1) / outputCount, MAX_BATCH));
-        Map<Item, Integer> sim = new HashMap<>(before);
+        Map<ItemKey, Integer> sim = new HashMap<>(before);
         int w = ic.width() > 0 ? ic.width() : grid.w();
         int h = ic.height() > 0 ? ic.height() : grid.h();
         if (ic.width() > 0 && ic.height() > 0) {
@@ -92,7 +96,7 @@ public final class CraftOps {
                     if (alts.isEmpty()) {
                         continue;
                     }
-                    Item pick = pickItem(alts, sim);
+                    ItemKey pick = pickKey(alts, sim);
                     int cellIdx = grid.cells()[r * grid.w() + c];
                     if (pick == null || placeIntoCell(menu, self, cellIdx, pick, alts, batch) < batch) {
                         sweepGrid(menu, self, grid);
@@ -104,7 +108,7 @@ public final class CraftOps {
         } else {
             int pos = 0;
             for (List<ItemStack> alts : nonEmpty) {
-                Item pick = pickItem(alts, sim);
+                ItemKey pick = pickKey(alts, sim);
                 int cellIdx = grid.cells()[pos++];
                 if (pick == null || placeIntoCell(menu, self, cellIdx, pick, alts, batch) < batch) {
                     sweepGrid(menu, self, grid);
@@ -116,27 +120,31 @@ public final class CraftOps {
 
         recompute(menu, grid, self, level);
         ItemStack resStack = menu.getSlot(grid.result()).getStack();
-        if (Stacks.isEmpty(resStack)) {
+        if (Stacks.isEmpty(resStack) || !RecipeBook.matchesStack(ic.output(), resStack)) {
+            String got = Stacks.isEmpty(resStack)
+                ? "nothing"
+                : RecipeBook.pathOf(McRegistries.itemId(resStack.getItem()));
             sweepGrid(menu, self, grid);
-            throw new ApiError(ErrorKind.FAILED, "the laid-out grid doesn't form " + name, null);
+            throw new ApiError(ErrorKind.FAILED, "the laid-out grid formed " + got + " instead of " + name, null);
         }
 
-        int have0 = PlayerInv.count(self.inventory, target);
+        int have0 = countMatching(self.inventory, ic.output());
         menu.slotClick(grid.result(), 0, 1, self);
         self.swingItem();
         sweepGrid(menu, self, grid);
-        int crafted = PlayerInv.count(self.inventory, target) - have0;
+        int crafted = countMatching(self.inventory, ic.output()) - have0;
         if (crafted <= 0) {
             throw new ApiError(ErrorKind.FAILED, "crafted nothing — inventory may be full", null);
         }
-        Map<Item, Integer> after = poolOf(menu, self);
+        Map<Item, Integer> beforeItems = byItem(before);
+        Map<Item, Integer> afterItems = byItem(poolOf(menu, self));
         List<String> used = new ArrayList<>();
         List<String> back = new ArrayList<>();
         TreeSet<Item> all = new TreeSet<>((a, b) -> McRegistries.itemId(a).compareTo(McRegistries.itemId(b)));
-        all.addAll(before.keySet());
-        all.addAll(after.keySet());
+        all.addAll(beforeItems.keySet());
+        all.addAll(afterItems.keySet());
         for (Item item : all) {
-            int delta = after.getOrDefault(item, 0) - before.getOrDefault(item, 0);
+            int delta = afterItems.getOrDefault(item, 0) - beforeItems.getOrDefault(item, 0);
             String path = RecipeBook.pathOf(McRegistries.itemId(item));
             if (delta < 0) {
                 used.add((-delta) + "x " + path);
@@ -149,7 +157,7 @@ public final class CraftOps {
             PlayerInv.count(self.inventory, target),
             used,
             back,
-            feasibleBatch(nonEmpty, after, 1) > 0);
+            feasibleBatch(nonEmpty, poolOf(menu, self), 1) > 0);
     }
 
     public static void ready(ResourceLocation id, NumenPlayer self) {
@@ -165,7 +173,7 @@ public final class CraftOps {
     }
 
     public static List<Recipe> craftable(NumenPlayer self) {
-        Map<Item, Integer> pool = poolOf(self.inventoryContainer, self);
+        Map<ItemKey, Integer> pool = poolOf(self.inventoryContainer, self);
         List<Recipe> out = new ArrayList<>();
         for (RecipeBook.IndexedCrafting ic : RecipeBook.allCrafting()) {
             List<List<ItemStack>> nonEmpty = nonEmpty(ic.slots());
@@ -176,7 +184,7 @@ public final class CraftOps {
         return out;
     }
 
-    static Recipe toRecipe(RecipeBook.IndexedCrafting ic, Map<Item, Integer> pool) {
+    static Recipe toRecipe(RecipeBook.IndexedCrafting ic, Map<ItemKey, Integer> pool) {
         List<List<ItemStack>> nonEmpty = nonEmpty(ic.slots());
         List<String> ingText = nonEmpty.stream().map(RecipeBook::describeAlternatives).toList();
         List<String> missing = feasibleBatch(nonEmpty, pool, 1) == 0 ? missingFor(nonEmpty, pool) : null;
@@ -194,8 +202,8 @@ public final class CraftOps {
             Optional.empty());
     }
 
-    static Map<Item, Integer> poolOf(Container menu, NumenPlayer self) {
-        Map<Item, Integer> pool = new HashMap<>();
+    static Map<ItemKey, Integer> poolOf(Container menu, NumenPlayer self) {
+        Map<ItemKey, Integer> pool = new HashMap<>();
         if (menu == null) {
             return pool;
         }
@@ -206,10 +214,43 @@ public final class CraftOps {
             }
             ItemStack s = slot.getStack();
             if (!Stacks.isEmpty(s)) {
-                pool.merge(s.getItem(), s.stackSize, Integer::sum);
+                pool.merge(new ItemKey(s.getItem(), s.getItemDamage()), s.stackSize, Integer::sum);
             }
         }
         return pool;
+    }
+
+    static boolean matchesKey(List<ItemStack> alts, ItemKey key) {
+        if (alts == null || key == null) {
+            return false;
+        }
+        for (ItemStack alt : alts) {
+            if (!Stacks.isEmpty(alt)
+                && alt.getItem() == key.item()
+                && (alt.getItemDamage() == OreDictionary.WILDCARD_VALUE || alt.getItemDamage() == key.meta())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Map<Item, Integer> byItem(Map<ItemKey, Integer> pool) {
+        Map<Item, Integer> out = new HashMap<>();
+        for (Map.Entry<ItemKey, Integer> e : pool.entrySet()) {
+            out.merge(e.getKey().item(), e.getValue(), Integer::sum);
+        }
+        return out;
+    }
+
+    private static int countMatching(IInventory inv, ItemStack wanted) {
+        int total = 0;
+        for (int i = 0; i < 36 && i < inv.getSizeInventory(); i++) {
+            ItemStack s = inv.getStackInSlot(i);
+            if (RecipeBook.matchesStack(wanted, s)) {
+                total += s.stackSize;
+            }
+        }
+        return total;
     }
 
     private static RecipeBook.IndexedCrafting named(String id) {
@@ -223,7 +264,7 @@ public final class CraftOps {
         return found;
     }
 
-    private static void enough(List<List<ItemStack>> ings, String name, Map<Item, Integer> pool) {
+    private static void enough(List<List<ItemStack>> ings, String name, Map<ItemKey, Integer> pool) {
         if (feasibleBatch(ings, pool, 1) == 0) {
             List<String> missing = missingFor(ings, pool);
             throw new ApiError(
@@ -259,29 +300,29 @@ public final class CraftOps {
         }
     }
 
-    private static Item pickItem(List<ItemStack> alts, Map<Item, Integer> pool) {
-        Item best = null;
+    private static ItemKey pickKey(List<ItemStack> alts, Map<ItemKey, Integer> pool) {
+        ItemKey best = null;
         int bestN = 0;
-        for (ItemStack s : alts) {
-            int n = pool.getOrDefault(s.getItem(), 0);
-            if (n > bestN) {
-                best = s.getItem();
+        for (Map.Entry<ItemKey, Integer> e : pool.entrySet()) {
+            int n = e.getValue();
+            if (n > bestN && matchesKey(alts, e.getKey())) {
+                best = e.getKey();
                 bestN = n;
             }
         }
         return best;
     }
 
-    private static int feasibleBatch(List<List<ItemStack>> ings, Map<Item, Integer> pool0, int wantBatch) {
+    private static int feasibleBatch(List<List<ItemStack>> ings, Map<ItemKey, Integer> pool0, int wantBatch) {
         int n = Math.max(0, wantBatch);
         while (n > 0) {
-            Map<Item, Integer> pool = new HashMap<>(pool0);
+            Map<ItemKey, Integer> pool = new HashMap<>(pool0);
             int cap = n;
             boolean ok = true;
             for (List<ItemStack> alts : ings) {
-                Item pick = pickItem(alts, pool);
+                ItemKey pick = pickKey(alts, pool);
                 int have = pick == null ? 0 : pool.getOrDefault(pick, 0);
-                int usable = pick == null ? 0 : Math.min(have, new ItemStack(pick).getMaxStackSize());
+                int usable = pick == null ? 0 : Math.min(have, new ItemStack(pick.item(), 1, pick.meta()).getMaxStackSize());
                 if (usable < n) {
                     cap = usable;
                     ok = false;
@@ -297,7 +338,7 @@ public final class CraftOps {
         return 0;
     }
 
-    private static List<String> missingFor(List<List<ItemStack>> ings, Map<Item, Integer> pool) {
+    private static List<String> missingFor(List<List<ItemStack>> ings, Map<ItemKey, Integer> pool) {
         Map<String, int[]> tally = new LinkedHashMap<>();
         Map<String, List<ItemStack>> rep = new LinkedHashMap<>();
         for (List<ItemStack> alts : ings) {
@@ -308,9 +349,12 @@ public final class CraftOps {
         List<String> out = new ArrayList<>();
         for (Map.Entry<String, int[]> e : tally.entrySet()) {
             int need = e.getValue()[0];
+            List<ItemStack> alts = rep.get(e.getKey());
             int have = 0;
-            for (ItemStack s : rep.get(e.getKey())) {
-                have += pool.getOrDefault(s.getItem(), 0);
+            for (Map.Entry<ItemKey, Integer> pe : pool.entrySet()) {
+                if (matchesKey(alts, pe.getKey())) {
+                    have += pe.getValue();
+                }
             }
             if (have < need) {
                 out.add(need + "x " + e.getKey() + " (have " + have + ")");
@@ -350,7 +394,7 @@ public final class CraftOps {
         return (cells == null || result < 0) ? null : new Grid(w, h, cells, result);
     }
 
-    private static int placeIntoCell(Container menu, NumenPlayer self, int cellIdx, Item item,
+    private static int placeIntoCell(Container menu, NumenPlayer self, int cellIdx, ItemKey key,
         List<ItemStack> alts, int n) {
         int placed = 0;
         int guard = 0;
@@ -362,7 +406,10 @@ public final class CraftOps {
                     continue;
                 }
                 ItemStack s = slot.getStack();
-                if (!Stacks.isEmpty(s) && s.getItem() == item && RecipeBook.matchesAny(alts, s)) {
+                if (!Stacks.isEmpty(s)
+                    && s.getItem() == key.item()
+                    && s.getItemDamage() == key.meta()
+                    && RecipeBook.matchesAny(alts, s)) {
                     src = slot.slotNumber;
                     break;
                 }
