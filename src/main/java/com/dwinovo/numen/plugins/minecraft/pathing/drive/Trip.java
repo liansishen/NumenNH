@@ -18,6 +18,7 @@ import com.dwinovo.numen.plugins.minecraft.pathing.search.Searches;
 import com.dwinovo.numen.plugins.minecraft.pathing.search.TripMemory;
 import com.dwinovo.numen.plugins.minecraft.pathing.search.SearchView;
 import com.dwinovo.numen.plugins.minecraft.pathing.spec.RouteSpec;
+import com.dwinovo.numen.plugins.minecraft.pathing.world.Kinematics;
 
 import com.dwinovo.numen.api.compat.BlockPos;
 
@@ -111,7 +112,13 @@ public final class Trip {
     /** 最近一次没走成的一步的原因;之后走成了一步就清掉。从那里重搜把能走的都搜过了还是没路,没路的原因就是它。 */
     private Blockage lastBlockage;
     /** 这一趟里哪一次搜索因为憋不住气丢下过前提成立的步子:收场诊断"憋得住的话有没有路"看的是整趟,不只最后一次。 */
+    private static final int MAX_EMPTY_FROM_BODY = 3;
+    private static final double SHORT_TRIP_ESTIMATE = 80.0;
+    private static final double MAX_DRIFT_ESTIMATE = 80.0;
+
     private boolean breathless;
+    private int consecutiveEmptyFromBody;
+    private double initialEstimate = Double.NaN;
     private Halt halt;
 
     /**
@@ -290,6 +297,9 @@ public final class Trip {
         }
         allowance.spend(result.expanded());
         if (Double.isFinite(result.startEstimate())) {
+            if (Double.isNaN(initialEstimate)) {
+                initialEstimate = result.startEstimate();
+            }
             allowance.begun(result.startEstimate(), search.advance());
         }
         breathless |= result.breathless();
@@ -300,6 +310,9 @@ public final class Trip {
                 // 从此刻的位置重搜,绕开它——走进去就出不来了(往下挖的竖井、封死的坑)
                 replan(Journal.Replan.DEAD_END, "the continuation proves the route's end " + PathLog.pos(course.end()) + " is a dead end");
                 return Event.DISCARDED;
+            }
+            if (driftedAway(result, search)) {
+                return giveUp(result, search);
             }
             if (continuation.splice(course, result.route(), result.arrived())) {
                 return Event.EXTENDED;
@@ -322,19 +335,45 @@ public final class Trip {
             }
             return unsolved(result, search, learned);
         }
+        if (driftedAway(result, search)) {
+            return giveUp(result, search);
+        }
         install(result.route(), result.arrived());
         return Event.FRESH;
     }
 
+    /** 短距目标若半程路线反而将身体带离目标过远，说明目标已被死路封锁，及时熔断避免逃逸跑偏。 */
+    private boolean driftedAway(SearchResult result, Search search) {
+        Route route = result.route();
+        if (route == null || result.arrived() || !Double.isFinite(initialEstimate)
+                || initialEstimate > SHORT_TRIP_ESTIMATE) {
+            return false;
+        }
+        BlockPos end = route.end();
+        double endEstimate = goal.estimate(end.getX(), end.getY(), end.getZ(),
+                Kinematics.pace(search.model().body().stats()));
+        if (endEstimate > initialEstimate + MAX_DRIFT_ESTIMATE) {
+            PathLog.info("{} short trip drifted too far (initial {} -> end {} at {}); aborting",
+                    who, PathLog.num(initialEstimate), PathLog.num(endEstimate), PathLog.pos(end));
+            return true;
+        }
+        return false;
+    }
+
     /**
      * 一次从脚下的搜索没交出路线。搜完了能走到的地方都没有目标、或根本动不了,这一趟就此收场。时间到、节点上限用完只是没搜完,
-     * 与机器快慢有关,不拿它收场:下一刻再搜。有路伸进没加载的区块而身体没处可推进时,搜索让这一趟的
+     * 与机器快慢有关,不拿它收场:下一刻再搜(连续 {@link #MAX_EMPTY_FROM_BODY} 次原地无解则熔断收场)。有路伸进没加载的区块而身体没处可推进时,搜索让这一趟的
      * 记忆里估价又升高了({@code learned})就再搜(估价变了,不是同一次搜索),什么也没学到就是原地不动、再搜也一样,收场。
      * 总预算用完由下一次派搜索前判({@link #spentOut})。
      */
     private Event unsolved(SearchResult result, Search search, boolean learned) {
         switch (result.stop()) {
             case TIME, BUDGET -> {
+                if (++consecutiveEmptyFromBody >= MAX_EMPTY_FROM_BODY) {
+                    PathLog.info("{} {} consecutive searches from the body returned no route; aborting",
+                            who, consecutiveEmptyFromBody);
+                    return giveUp(result, search);
+                }
             }
             case UNLOADED -> {
                 if (!learned) {
@@ -397,12 +436,14 @@ public final class Trip {
 
     /** 她已经站在目标里:换成一条没有步子、已到达的路线。 */
     private void arrivedAt(Standing here) {
+        consecutiveEmptyFromBody = 0;
         course.clear();
         course.install(new Route(here.node(), here.stance(), List.of()), true);
     }
 
     /** 换成一条新路线,从第一步起;{@code arrived}:终点在目标里。 */
     void install(Route route, boolean arrived) {
+        consecutiveEmptyFromBody = 0;
         course.install(route, arrived);
         continuation.reset();
     }
@@ -457,6 +498,8 @@ public final class Trip {
         // 抬高过的估价是对着旧目标算的;这一趟的总预算也按新目标的远近重定
         memory.forgetRaised();
         allowance.restart();
+        consecutiveEmptyFromBody = 0;
+        initialEstimate = Double.NaN;
         breathless = false;
         if (course.isEmpty() && pending != null) {
             // 手上没有路、从脚下的搜索还在飞:让它搜完。跟着会动的东西时目标每刻都变,变一次就作废重派的话,在飞的那一次永远

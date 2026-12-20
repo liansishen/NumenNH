@@ -7,14 +7,17 @@ import java.util.List;
 import com.dwinovo.numen.plugins.minecraft.nav.DigQuote;
 import com.dwinovo.numen.plugins.minecraft.nav.NavText;
 import com.dwinovo.numen.plugins.minecraft.nav.Terrain;
+import com.dwinovo.numen.plugins.minecraft.nav.Walking;
 import com.dwinovo.numen.plugins.minecraft.task.dig.DigTaskRecord;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 import com.dwinovo.numen.plugins.minecraft.pathing.api.Snapshots;
+import com.dwinovo.numen.plugins.minecraft.pathing.api.Travel;
 import com.dwinovo.numen.plugins.minecraft.pathing.search.Goal;
 import com.dwinovo.numen.plugins.minecraft.pathing.search.Goals;
 
 import com.dwinovo.numen.api.compat.BlockPos;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityBoat;
 import net.minecraft.entity.item.EntityItem;
 
 /**
@@ -57,9 +60,16 @@ public record Destination(Arrival arrival, Goal goal, BlockPos toward) {
      * @param from 从哪儿去:坐标缺的那一截照它补("朝哪儿"那一格),一堆格子按离它的远近挑成员
      */
     public static Destination of(NumenPlayer her, Arrival arrival, BlockPos from) {
+        return of(her, arrival, from, Travel.WALK);
+    }
+
+    /**
+     * 按此刻的世界与移动方式把一个到达目标编成去处;确定走不通时抛出带提醒的 {@link IllegalArgumentException}。
+     */
+    public static Destination of(NumenPlayer her, Arrival arrival, BlockPos from, Travel travel) {
         return switch (arrival.to()) {
             case Where.Cells cells -> cells(her, arrival, cells.cells(), from);
-            case Where.Cell cell -> cell(her, arrival, cell.pos());
+            case Where.Cell cell -> cell(her, arrival, cell.pos(), travel);
             case Where.Mob mob -> {
                 Entity entity = mob.ref().in(her.getServerForPlayer());
                 if (entity == null || entity == her) {
@@ -69,7 +79,7 @@ public record Destination(Arrival arrival, Goal goal, BlockPos toward) {
                 if (arrival.how() == Arrival.How.BESIDE && entity instanceof EntityItem item) {
                     yield new Destination(arrival, new ItemReach(item.boundingBox), BlockPos.of(item.posX, item.posY, item.posZ));
                 }
-                yield cell(her, arrival, BlockPos.of(entity.posX, entity.posY, entity.posZ));
+                yield cell(her, arrival, BlockPos.of(entity.posX, entity.posY, entity.posZ), travel);
             }
             case Where.Column column -> {
                 Goals.Position position = Goals.column(column.x(), column.z());
@@ -91,8 +101,15 @@ public record Destination(Arrival arrival, Goal goal, BlockPos toward) {
     }
 
     /** 一格的去处。 */
-    private static Destination cell(NumenPlayer her, Arrival arrival, BlockPos cell) {
+    private static Destination cell(NumenPlayer her, Arrival arrival, BlockPos cell, Travel travel) {
         Terrain terrain = Terrain.of(her);
+        if (arrival.how() == Arrival.How.AT
+                && !(travel == Travel.WALK && her.ridingEntity instanceof EntityBoat)) {
+            String why = Terrain.unreachableAt(her, cell, Walking.spec(), travel == Travel.FLY);
+            if (why != null) {
+                throw new IllegalArgumentException(GotoReminders.unreachableCell(cell, why));
+            }
+        }
         Goal goal = switch (arrival.how()) {
             case AT -> Goals.at(cell);
             case NEAR, BESIDE, AWAY -> ranged(arrival, Goals.at(cell));

@@ -90,13 +90,27 @@ final class Allowance {
         return SEGMENT_BLOCKS * Kinematics.pace(body).sprint();
     }
 
+    /** 按起点估价计算本趟总节点预算：短距无解目标收紧上限，避免烧满 45 万节点反方向逃逸。 */
+    static int totalFor(double estimate, double advance) {
+        if (estimate <= advance * 0.25) {
+            return 60_000;
+        }
+        if (estimate <= advance * 0.5) {
+            return 120_000;
+        }
+        if (estimate <= advance) {
+            return 240_000;
+        }
+        double segments = Math.max(MIN_SEGMENTS, Math.ceil(estimate / advance));
+        return (int) Math.min(Integer.MAX_VALUE, segments * SEGMENT_NODES * SLACK);
+    }
+
     /**
      * 这一趟从估价 {@code estimate}(刻)的地方起头,一段推进 {@code advance} 刻:总预算按它定(调用方指定了的不动);已经定下的不再改。
      */
     void begun(double estimate, double advance) {
         if (total == 0) {
-            double segments = Math.max(MIN_SEGMENTS, Math.ceil(estimate / advance));
-            total = (int) Math.min(Integer.MAX_VALUE, segments * SEGMENT_NODES * SLACK);
+            total = totalFor(estimate, advance);
         }
     }
 

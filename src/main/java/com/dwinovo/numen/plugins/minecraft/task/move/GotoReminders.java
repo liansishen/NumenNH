@@ -29,6 +29,11 @@ public final class GotoReminders {
         return block + " at " + Listing.coords(pos) + " can't be dug: " + why;
     }
 
+    /** 精确单格目标 {@code at(pos)} 确定不可达时的提醒。 */
+    public static String unreachableCell(BlockPos pos, String why) {
+        return Listing.coords(pos) + " can't be stood at: " + why + ". To get close: " + close(pos) + ".";
+    }
+
     // ==================== 去一堆格子 ====================
 
     /** 一堆格子,有方块却一格也挖不成(物理上挖不动、规则不许);{@code why} 是离她最近那一格的缘由。 */

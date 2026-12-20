@@ -1,9 +1,14 @@
 package com.dwinovo.numen.plugins.minecraft.nav;
 
+import java.util.List;
 import java.util.Set;
 
+import com.dwinovo.numen.api.entity.NumenPlayer;
+import com.dwinovo.numen.api.permission.Listing;
 import com.dwinovo.numen.plugins.minecraft.pathing.api.Snapshots;
 import com.dwinovo.numen.plugins.minecraft.pathing.drive.LiveWorld;
+import com.dwinovo.numen.plugins.minecraft.pathing.plan.CostModel;
+import com.dwinovo.numen.plugins.minecraft.pathing.plan.Reason;
 import com.dwinovo.numen.plugins.minecraft.pathing.plan.Stance;
 import com.dwinovo.numen.plugins.minecraft.pathing.search.Goals;
 import com.dwinovo.numen.plugins.minecraft.pathing.spec.RouteSpec;
@@ -101,5 +106,58 @@ public final class Terrain {
     /** 身体盒子是 {@code box} 时,此刻托着她的方块。 */
     public Set<BlockPos> supports(AxisAlignedBB box) {
         return Footing.supports(world, body, box);
+    }
+
+    /**
+     * 精确单格目标 {@code at(cell)} 确定不可达时返回英文缘由;可能可达(含未加载区块)返回 {@code null}。
+     * 与 {@code Goals.Position.protection()} 保持一致:禁止往 {@code cell}/{@code cell.above()} 放方块,
+     * 禁止挖 {@code cell.below()}。
+     */
+    public static String unreachableAt(NumenPlayer player, BlockPos cell, RouteSpec spec, boolean flying) {
+        LiveWorld world = new LiveWorld(player.getServerForPlayer());
+        if (!world.isLoaded(cell.getX(), cell.getZ())) {
+            return null;
+        }
+        BodyStats stats = Snapshots.stats(player);
+        Stance stance = Stance.at(world, stats, cell, flying);
+        if (stance != null
+            && !spec.excludes(world, cell)
+            && !spec.excludes(world, cell.above())
+            && (!stance.grounded() || !spec.excludes(world, stance.support(cell.x(), cell.z())))) {
+            return null;
+        }
+        CostModel model = CompanionPorts.model(player, spec);
+        List<BlockPos> blockers = Clearance.blockers(world, stats, cell.getX(), cell.getY(), cell.getZ());
+        for (BlockPos pos : new BlockPos[] { cell, cell.above() }) {
+            BlockState17 st = BlockState17.of(world, pos);
+            if (spec.excludes(world, pos)) {
+                if (st.liquid()) {
+                    return NavText.name(st) + " at " + Listing.coords(pos) + " is excluded";
+                }
+                CostModel.Admission adm = model.admitDig(world, pos, st);
+                if (!adm.ok()) {
+                    return NavText.name(st) + " at " + Listing.coords(pos) + " is excluded and can't be removed: "
+                        + NavText.refused(adm.refused(), adm.detail());
+                }
+            } else if (!st.isAir() && !st.liquid() && blockers.contains(pos)) {
+                CostModel.Admission adm = model.admitDig(world, pos, st);
+                // 保留 WOULD_COLLAPSE:上方落沙可能先挖掉,避免误杀。
+                if (!adm.ok() && adm.refused() != Reason.WOULD_COLLAPSE) {
+                    return NavText.refused(adm.refused(), adm.detail());
+                }
+            }
+        }
+        if (!flying && stance == null) {
+            BlockPos below = cell.below();
+            BlockState17 under = BlockState17.of(world, below);
+            BlockState17 feetState = BlockState17.of(world, cell);
+            if (spec.excludes(world, below)
+                && !model.admitPlace(world, below, under).ok()
+                && !Semantics.is(world, cell, Semantics.Kind.CLIMBABLE)
+                && !feetState.getFluidState().isWater()) {
+                return NavText.name(under) + " at " + Listing.coords(below) + " can't be stood on or replaced";
+            }
+        }
+        return null;
     }
 }

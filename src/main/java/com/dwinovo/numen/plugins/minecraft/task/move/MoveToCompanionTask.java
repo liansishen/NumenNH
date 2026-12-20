@@ -111,7 +111,7 @@ public final class MoveToCompanionTask extends AbstractCompanionTask<MoveToTaskR
     @Override
     protected Preparation preparation() {
         try {
-            destination = Destination.of(player, r.arrival, Feet.cell(player));
+            destination = Destination.of(player, r.arrival, Feet.cell(player), r.travel);
         } catch (Destination.Gone gone) {
             return Preparation.refused(TaskResult.fail(ErrorKind.NOT_FOUND, gone.getMessage(), null, value()));
         } catch (IllegalArgumentException refused) {
@@ -134,7 +134,7 @@ public final class MoveToCompanionTask extends AbstractCompanionTask<MoveToTaskR
     protected void onStart() {
         if (destination == null) {
             try {
-                destination = Destination.of(player, r.arrival, Feet.cell(player));
+                destination = Destination.of(player, r.arrival, Feet.cell(player), r.travel);
             } catch (IllegalArgumentException refused) {
                 fail(refused.getMessage(), FailureType.NO_PATH);
                 return;
