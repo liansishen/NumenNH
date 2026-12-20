@@ -1,0 +1,41 @@
+NumenNH — Third-Party Licenses & Notices
+==========================================
+
+In addition to NumenNH's own LGPL-3.0 source code (originally derived from
+minecraft-numen by Dwinovo, LGPL-3.0), the distributed JAR includes the
+following third-party software libraries, build scaffolds, and visual assets.
+
+Full license texts are shipped under `licenses/third-party/` in the repository
+and under `META-INF/third-party/` in the built JAR (with LuaJ's MIT text also
+retained at `LICENSE_numen-lua` at the root of the JAR).
+
+Software Libraries & Scaffolds
+------------------------------
+
+Component                                         Version     License                     License File
+------------------------------------------------  ----------  --------------------------  ---------------------------------------------
+org.xerial:sqlite-jdbc                            3.54.1.0    Apache-2.0 + BSD-2-Clause   Apache-2.0.txt, BSD-2-Clause-Zentus.txt
+org.commonmark:commonmark                         0.30.1      BSD-2-Clause                BSD-2-Clause-commonmark.txt
+org.commonmark:commonmark-ext-gfm-strikethrough   0.30.1      BSD-2-Clause                BSD-2-Clause-commonmark.txt
+com.google.code.gson:gson                         2.10.1      Apache-2.0                  Apache-2.0.txt
+org.slf4j:slf4j-api                               2.0.9       MIT                         MIT-slf4j.txt
+LuaJ fork (com.liansishen.lua, source in core/lua/)  daf3da9     MIT                         LICENSE_numen-lua (JAR root) / core/lua/LICENSE
+GTNH ExampleMod1.7.10 Gradle scaffold             -           MIT                         MIT-gtnh-examplemod.txt
+
+Notes:
+- Gson, CommonMark, and SLF4J are relocated inside `:core:bundle` under
+  `com.liansishen.numen.shaded.*` to avoid classpath conflicts in Minecraft 1.7.10.
+- `sqlite-jdbc` bundles SQLite itself (public domain) as native libraries.
+- `core/lua` (`com.liansishen.lua`) is a maintained fork of LuaJ
+  (https://github.com/luaj/luaj, MIT, commit daf3da94e3cd) with fixes from
+  FiguraMC/luaj (MIT).
+
+Visual Assets
+-------------
+
+Asset Set                                         Version     License                     License File
+------------------------------------------------  ----------  --------------------------  ---------------------------------------------
+Lucide Icons (assets/numennh/icons/*.svg, 67)     1.94.0      ISC                         ISC-lucide.txt
+models.dev provider logos (numen_provider_logos)  snapshot    MIT                         MIT-models-dev.txt
+
+See `licenses/ASSETS.txt` for asset provenance and trademark notices.

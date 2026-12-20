@@ -1,0 +1,37 @@
+NumenNH — Art & Assets License Notice
+=====================================
+
+This project is an unofficial Minecraft 1.7.10 / GTNH 2.9 port of
+minecraft-numen (https://github.com/Dwinovo/minecraft-numen, LGPL-3.0).
+
+All proprietary / All-Rights-Reserved artwork from upstream minecraft-numen
+has been removed from this repository and replaced with open-source or
+newly created original assets.
+
+1. Project-original assets (LGPL-3.0)
+-------------------------------------
+
+The following files were newly created for this repository and are licensed
+under the same GNU Lesser General Public License v3.0 as the source code
+(see `LICENSE` and `licenses/GPL-3.0.txt`):
+
+  - `src/main/resources/numen.png` (512x512 mod emblem)
+  - `src/main/resources/numen_mcp_icon.png` (32x32 MCP icon)
+  - `src/main/resources/assets/numennh/textures/gui/white.png` (4x4 white pixel texture)
+  - `docs/screenshots/*.png` (in-game documentation screenshots)
+
+2. Third-party open-source vector assets
+----------------------------------------
+
+  - `src/main/resources/assets/numennh/icons/*.svg` (67 UI icons)
+    Source: Lucide Icons (`lucide-static@1.94.0`, https://lucide.dev)
+    License: ISC License (full text in `licenses/third-party/ISC-lucide.txt`)
+    Note: SVG geometry has been normalized into a 12x12 viewBox and `<line>` /
+    `<ellipse>` primitives converted to `<path>` elements for compatibility
+    with the embedded `SvgIcon` rasterizer.
+
+  - `core/ai/src/main/resources/numen_provider_logos/*.svg`
+    Source: models.dev (https://models.dev, https://github.com/sst/models.dev)
+    License: MIT License (full text in `licenses/third-party/MIT-models-dev.txt`)
+    Note: The provider logos are trademarks of their respective owners and are
+    displayed solely to identify model providers.
