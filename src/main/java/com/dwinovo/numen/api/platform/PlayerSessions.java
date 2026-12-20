@@ -47,8 +47,10 @@ public final class PlayerSessions {
         if (player instanceof NumenPlayer || !player.mcServer.getConfigurationManager().playerEntityList.contains(player)
             || !Services.network().canSend(player, ServerHelloPayload.TYPE)
             || !Presence.announce(player.getUniqueID())) {
+            Constants.LOG.debug("[numen-net] channelReady skipped for {}", player == null ? "null" : player.getUniqueID());
             return;
         }
+        Constants.LOG.debug("[numen-net] sending ServerHelloPayload(v{}) to {}", Presence.PROTOCOL, player.getUniqueID());
         NumenNetwork.sendToPlayer(player, new ServerHelloPayload(Presence.PROTOCOL));
     }
 

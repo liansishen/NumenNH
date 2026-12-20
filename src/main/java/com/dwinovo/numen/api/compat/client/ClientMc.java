@@ -32,11 +32,21 @@ import com.mojang.authlib.GameProfile;
 public final class ClientMc {
 
     private static final Executor MAIN_EXECUTOR = task -> {
+        if (task == null) {
+            return;
+        }
+        Runnable guarded = () -> {
+            try {
+                task.run();
+            } catch (Throwable t) {
+                com.dwinovo.numen.api.Constants.LOG.error("[numen-client] task scheduled on client main thread threw", t);
+            }
+        };
         Minecraft mc = mc();
         if (mc != null) {
-            mc.func_152344_a(task);
+            mc.func_152344_a(guarded);
         } else {
-            task.run();
+            guarded.run();
         }
     };
 

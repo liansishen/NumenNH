@@ -34,10 +34,31 @@ val pocAutocheck = providers.gradleProperty("numenPocAutocheck")
     .map { it == "true" }
     .orElse(false)
 
+val clientAutocheck = providers.gradleProperty("numenClientAutocheck")
+    .orElse(providers.systemProperty("numen.client.autocheck"))
+    .map { it == "true" }
+    .orElse(false)
+
+val clientScreenshotDir = providers.gradleProperty("numenClientScreenshotDir")
+    .orElse(providers.systemProperty("numen.client.screenshotDir"))
+    .orElse("")
+
 tasks.withType<RunMinecraftTask>()
     .matching { it.name.startsWith("runServer") }
     .configureEach {
         if (pocAutocheck.get()) {
             extraJvmArgs.add("-Dnumen.poc.autocheck=true")
+        }
+    }
+
+tasks.withType<RunMinecraftTask>()
+    .matching { it.name.startsWith("runClient") }
+    .configureEach {
+        if (clientAutocheck.get()) {
+            extraJvmArgs.add("-Dnumen.client.autocheck=true")
+        }
+        val shotDir = clientScreenshotDir.get()
+        if (shotDir.isNotBlank()) {
+            extraJvmArgs.add("-Dnumen.client.screenshotDir=$shotDir")
         }
     }

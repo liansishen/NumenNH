@@ -148,6 +148,7 @@ public final class ForgeNetworkChannel implements INetworkChannel {
             return;
         }
         Payload decoded = decode(route.codec(), message.data);
+        Constants.LOG.debug("[numen-net] C2S recv {} from {}", message.typeId, sender.getGameProfile().getName());
         if (route.execution() == Execution.MAIN) {
             ServerMainThread.execute(sender.mcServer, () -> route.handler().accept(decoded, sender));
         } else {
@@ -165,6 +166,7 @@ public final class ForgeNetworkChannel implements INetworkChannel {
             return;
         }
         Payload decoded = decode(route.codec(), message.data);
+        Constants.LOG.debug("[numen-net] S2C recv {}", message.typeId);
         clientExecutor.accept(() -> route.handler().accept(decoded));
     }
 
@@ -208,7 +210,11 @@ public final class ForgeNetworkChannel implements INetworkChannel {
 
         @Override
         public IMessage onMessage(NumenEnvelopeMessage message, MessageContext ctx) {
-            handleFromClient(message, ctx);
+            try {
+                handleFromClient(message, ctx);
+            } catch (Throwable t) {
+                Constants.LOG.error("[numen-net] failed handling C2S payload {}", message == null ? "null" : message.typeId, t);
+            }
             return null;
         }
     }
@@ -219,7 +225,11 @@ public final class ForgeNetworkChannel implements INetworkChannel {
 
         @Override
         public IMessage onMessage(NumenEnvelopeMessage message, MessageContext ctx) {
-            handleFromServer(message);
+            try {
+                handleFromServer(message);
+            } catch (Throwable t) {
+                Constants.LOG.error("[numen-net] failed handling S2C payload {}", message == null ? "null" : message.typeId, t);
+            }
             return null;
         }
     }

@@ -59,6 +59,11 @@ public class ClientProxy extends CommonProxy {
         NumenKeys.register();
         FMLCommonHandler.instance().bus().register(new ClientFmlEvents());
         MinecraftForge.EVENT_BUS.register(new ClientForgeEvents());
+        if (Boolean.getBoolean("numen.client.autocheck")) {
+            com.dwinovo.numen.poc.client.ClientPocRunner runner = new com.dwinovo.numen.poc.client.ClientPocRunner();
+            FMLCommonHandler.instance().bus().register(runner);
+            MinecraftForge.EVENT_BUS.register(runner);
+        }
     }
 
     public static final class ClientFmlEvents {
