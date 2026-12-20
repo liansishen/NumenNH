@@ -8,6 +8,7 @@ import net.minecraft.item.ItemStack;
 import com.dwinovo.numen.api.block.BlockTouch;
 import com.dwinovo.numen.api.compat.BlockPos;
 import com.dwinovo.numen.api.describe.Describer;
+import com.dwinovo.numen.api.describe.ItemDurability;
 import com.dwinovo.numen.api.entity.ClickActions;
 import com.dwinovo.numen.api.permission.Answerer;
 import com.dwinovo.numen.api.permission.BlockOwner;
@@ -30,6 +31,8 @@ public final class Questions {
 
     public static final Question<Describer<ItemStack>> ITEM = Question
         .of("item", Set.of("item", "count", "kind"), Describer::names);
+
+    public static final Question<ItemDurability> ITEM_DURABILITY = Question.of("item_durability");
 
     public static final Question<ClickActions> CLICK = Question.of("click");
 

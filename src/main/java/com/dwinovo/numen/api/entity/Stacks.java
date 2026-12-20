@@ -118,21 +118,35 @@ public final class Stacks {
         }
     }
 
-    public record Which(Item item, ItemStack exact) {
+    public record Which(Item item, Integer meta, ItemStack exact) {
+
+        public Which(Item item, ItemStack exact) {
+            this(item, null, exact);
+        }
 
         public static Which of(Item item) {
-            return new Which(item, null);
+            return new Which(item, null, null);
+        }
+
+        public static Which ofMeta(Item item, int meta) {
+            return new Which(item, meta, null);
         }
 
         public static Which exactly(ItemStack sample) {
-            return new Which(sample.getItem(), copyOne(sample));
+            return new Which(sample.getItem(), null, copyOne(sample));
         }
 
         public boolean matches(ItemStack stack) {
             if (isEmpty(stack)) {
                 return false;
             }
-            return this.exact == null ? stack.getItem() == this.item : sameKind(this.exact, stack);
+            if (this.exact != null) {
+                return sameKind(this.exact, stack);
+            }
+            if (this.meta != null) {
+                return stack.getItem() == this.item && stack.getItemDamage() == this.meta;
+            }
+            return stack.getItem() == this.item;
         }
     }
 

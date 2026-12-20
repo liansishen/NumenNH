@@ -18,6 +18,7 @@ import net.minecraft.potion.PotionEffect;
 import com.dwinovo.numen.api.NumenApi;
 import com.dwinovo.numen.api.Questions;
 import com.dwinovo.numen.api.describe.Describer;
+import com.dwinovo.numen.api.describe.ItemDurability;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 import com.dwinovo.numen.api.entity.Stacks;
 import com.dwinovo.numen.api.sdk.Doc;
@@ -155,11 +156,29 @@ public final class ItemDescribers {
         return null;
     }
 
-    public record Durability(int durabilityUsed, int durabilityMax) {}
+    public record Durability(
+        @Doc("Durability used so far.") long durabilityUsed,
+        @Doc("Total durability of this item.") long durabilityMax,
+        @Doc("Durability remaining before breaking.") long durabilityRemaining,
+        @Doc("True when a modded tool is broken and must be repaired before use.") Optional<Boolean> broken) {}
 
     static Durability durability(NumenPlayer her, ItemStack stack) {
-        return !Stacks.isEmpty(stack) && stack.isItemDamaged()
-            ? new Durability(stack.getItemDamage(), stack.getMaxDamage())
-            : null;
+        if (Stacks.isEmpty(stack)) {
+            return null;
+        }
+        ItemDurability.Reading custom = ItemDurability.readOf(stack);
+        if (custom != null) {
+            return new Durability(
+                custom.used(),
+                custom.max(),
+                custom.remaining(),
+                custom.broken() ? Optional.of(true) : Optional.empty());
+        }
+        if (!stack.isItemDamaged()) {
+            return null;
+        }
+        long used = stack.getItemDamage();
+        long max = stack.getMaxDamage();
+        return new Durability(used, max, Math.max(0L, max - used), Optional.empty());
     }
 }
