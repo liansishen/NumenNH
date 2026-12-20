@@ -101,6 +101,8 @@ public final class NumenPocRunner {
         WALKING,
         DIGGING,
         LUA_PROGRAM,
+        COMMON_LUA,
+        COMMON_WALK,
         DONE
     }
 
@@ -111,6 +113,8 @@ public final class NumenPocRunner {
     private int digTicks;
     private int luaTicks;
     private final AtomicReference<String> luaReceipt = new AtomicReference<>();
+    private final CommonPocSuite.LuaE2ECheck commonLua = new CommonPocSuite.LuaE2ECheck();
+    private final CommonPocSuite.MoveDetourCheck commonWalk = new CommonPocSuite.MoveDetourCheck();
 
     private UUID companionUuid;
     private UUID ownerUuid;
@@ -152,6 +156,17 @@ public final class NumenPocRunner {
                 }
             } else if (this.state == State.LUA_PROGRAM) {
                 if (stepLuaProgramCheck()) {
+                    CommonPocSuite.verifyRegistryAndBlockSearch(server, this.activeBody);
+                    this.commonLua.start(this.activeBody);
+                    this.state = State.COMMON_LUA;
+                }
+            } else if (this.state == State.COMMON_LUA) {
+                if (this.commonLua.step()) {
+                    this.commonWalk.start(server, this.activeBody);
+                    this.state = State.COMMON_WALK;
+                }
+            } else if (this.state == State.COMMON_WALK) {
+                if (this.commonWalk.step(this.activeBody)) {
                     runFinalChecksAndShutdown(server);
                     this.state = State.DONE;
                 }

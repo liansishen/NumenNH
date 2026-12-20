@@ -72,6 +72,22 @@ public record BlockState17(Block block, int meta) {
         return this.block.getBlockHardness(world, pos.x(), pos.y(), pos.z());
     }
 
+    public float getDestroySpeed(World world, BlockPos pos) {
+        return hardness(world, pos);
+    }
+
+    public boolean canSurvive(World world, BlockPos pos) {
+        return this.block.canBlockStay(world, pos.x(), pos.y(), pos.z());
+    }
+
+    public boolean canBeReplaced() {
+        return this.block.getMaterial().isReplaceable();
+    }
+
+    public boolean requiresCorrectToolForDrops() {
+        return !material().isToolNotRequired();
+    }
+
     public Block getBlock() {
         return this.block;
     }

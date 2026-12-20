@@ -10,7 +10,9 @@
     "MinecraftServerSaveMixin",
     "ServerPlayerGameModeHarvestMixin",
     "ServerLevelHarvestMixin",
-    "ItemEntityTouchMixin"
+    "ItemEntityTouchMixin",
+    "FishingHookAccessor",
+    "ServerLevelBlockChangeMixin"
   ],
   "client": [],
   "server": [],

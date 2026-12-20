@@ -189,6 +189,29 @@ public record BlockPos(int x, int y, int z) {
         return new ChunkCoordinates(this.x, this.y, this.z);
     }
 
+    public String toShortString() {
+        return this.x + ", " + this.y + ", " + this.z;
+    }
+
+    public static Iterable<BlockPos> betweenClosed(BlockPos a, BlockPos b) {
+        int minX = Math.min(a.x, b.x);
+        int maxX = Math.max(a.x, b.x);
+        int minY = Math.min(a.y, b.y);
+        int maxY = Math.max(a.y, b.y);
+        int minZ = Math.min(a.z, b.z);
+        int maxZ = Math.max(a.z, b.z);
+        java.util.List<BlockPos> out = new java.util.ArrayList<>(
+            Math.max(1, (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1)));
+        for (int y = minY; y <= maxY; y++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int x = minX; x <= maxX; x++) {
+                    out.add(new BlockPos(x, y, z));
+                }
+            }
+        }
+        return out;
+    }
+
     public static final class Mutable {
 
         private int x;

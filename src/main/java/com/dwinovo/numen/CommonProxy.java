@@ -68,6 +68,14 @@ public class CommonProxy {
         NumenPlayer.setDeathCallback(Companions::onDeath);
 
         NumenNetwork.register();
+        if (com.dwinovo.numen.plugins.minecraft.NumenContent.init()) {
+            com.dwinovo.numen.plugins.minecraft.NumenContent.registerNetwork();
+            java.nio.file.Path mcContent = com.dwinovo.numen.api.platform.Services.platform()
+                .modResource(NumenMod.MODID, "numen_minecraft");
+            com.dwinovo.numen.api.NumenPlugins.register(
+                com.dwinovo.numen.plugins.minecraft.Constants.PLUGIN,
+                numen -> numen.bundleContent(mcContent));
+        }
     }
 
     public void init(FMLInitializationEvent event) {
@@ -134,6 +142,10 @@ public class CommonProxy {
                 return;
             }
             CompanionTickDispatcher.tick(server);
+            if (com.dwinovo.numen.plugins.minecraft.NumenContent.isInstalled()) {
+                com.dwinovo.numen.plugins.minecraft.scan.BlockSearch.tick(server);
+                com.dwinovo.numen.plugins.minecraft.debug.PathDebugRenderer.serverTick(server);
+            }
         }
     }
 

@@ -45,6 +45,7 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void preInit(FMLPreInitializationEvent event) {
         super.preInit(event);
+        com.dwinovo.numen.plugins.minecraft.debug.client.PathDebugState.install();
         ForgeNetworkChannel.setClientExecutor(ClientMc::execute);
         ClientPayloadHandlers.install();
         ClientFiles.migrate(NumenPaths.config(), Homes.clientDir());
@@ -84,6 +85,7 @@ public class ClientProxy extends CommonProxy {
                 ChatLines.clearLive();
                 NumenRoster.instance().clear();
                 ConsentCards.clear();
+                com.dwinovo.numen.plugins.minecraft.debug.client.PathDebugState.clear();
             });
         }
     }
@@ -111,6 +113,7 @@ public class ClientProxy extends CommonProxy {
         public void onRenderWorldLast(RenderWorldLastEvent event) {
             ConsentOutlines.render(event.partialTicks);
             SpeechBubbleRenderer.renderAll(event.partialTicks);
+            com.dwinovo.numen.plugins.minecraft.debug.client.PathDebugRenderer.render(event.partialTicks);
         }
     }
 }

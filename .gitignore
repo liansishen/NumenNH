@@ -60,7 +60,8 @@ user.properties
 # Artifacts #
 ## Gradle ##
 bin/
-build/
+/build/
+/core/*/build/
 .gradle/
 
 # Debugging #
