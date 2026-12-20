@@ -63,6 +63,18 @@ tasks.named<Jar>("jar") {
     }
 }
 
+tasks.named<Jar>("sourcesJar") {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(file("LICENSE"))
+    from(file("licenses")) {
+        into("licenses")
+    }
+}
+
+tasks.named("check") {
+    dependsOn(subprojects.map { it.tasks.matching { t -> t.name == "test" } })
+}
+
 val pocAutocheck = providers.gradleProperty("numenPocAutocheck")
     .orElse(providers.systemProperty("numen.poc.autocheck"))
     .map { it == "true" }

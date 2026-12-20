@@ -30,7 +30,8 @@ under the same GNU Lesser General Public License v3.0 as the source code
     `<ellipse>` primitives converted to `<path>` elements for compatibility
     with the embedded `SvgIcon` rasterizer.
 
-  - `core/ai/src/main/resources/numen_provider_logos/*.svg`
+  - `core/ai/src/main/resources/numen_provider_logos/*.svg` and
+    `core/ai/src/main/resources/numen_models_snapshot.json`
     Source: models.dev (https://models.dev, https://github.com/sst/models.dev)
     License: MIT License (full text in `licenses/third-party/MIT-models-dev.txt`)
     Note: The provider logos are trademarks of their respective owners and are

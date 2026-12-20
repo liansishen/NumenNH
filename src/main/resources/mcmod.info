@@ -6,7 +6,7 @@
 		"description": "Unofficial Minecraft 1.7.10 / GTNH 2.9 port of minecraft-numen (LGPL-3.0) with GTNH ecosystem integrations.",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
-		"url": "",
+		"url": "https://github.com/liansishen/NumenNH",
 		"updateUrl": "",
 		"authorList": ["liansishen", "Dwinovo"],
 		"credits": "Unofficial community port based on minecraft-numen (Copyright (c) Dwinovo, LGPL-3.0); inspired by gtnhrts (2941037313); UI icons by Lucide (ISC); provider logos by models.dev (MIT).",

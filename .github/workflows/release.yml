@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Build and run all unit tests
+        run: ./gradlew --no-configuration-cache clean check build
+
+      - name: Verify release artifacts and generate checksums
+        id: verify
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            python3 scripts/verify-release.py \
+              --require-clean-version \
+              --write-checksums build/libs/SHA256SUMS.txt \
+              --github-output "$GITHUB_OUTPUT"
+          else
+            python3 scripts/verify-release.py \
+              --write-checksums build/libs/SHA256SUMS.txt \
+              --github-output "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compute release metadata
+        id: meta
+        run: |
+          TAG="${{ github.ref_name }}"
+          case "$TAG" in
+            *-alpha*|*-beta*|*-rc*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          body: |
+            **NumenNH** — 非官方 Minecraft 1.7.10 / GTNH 2.9.x 社区移植版（基于 `minecraft-numen`，Copyright (c) Dwinovo，LGPL-3.0 协议）。
+
+            ### 运行要求
+            - Minecraft `1.7.10` / GTNH `2.9.x`
+            - Java `21`、Forge `10.13.4.1614`、UniMixins
+
+            ### 发行文件说明
+            - `${{ steps.verify.outputs.main_jar_name }}`：主发行 JAR（客户端与服务端均安装此文件）
+            - `${{ steps.verify.outputs.sources_jar_name }}`：源代码包（附带完整 `LICENSE` 与 `licenses/` 许可文件）
+            - `SHA256SUMS.txt`：SHA-256 校验和
+          files: |
+            ${{ steps.verify.outputs.main_jar }}
+            ${{ steps.verify.outputs.sources_jar }}
+            build/libs/SHA256SUMS.txt

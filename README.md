@@ -1,6 +1,6 @@
 # NumenNH
 
-**NumenNH** 是面向 **Minecraft 1.7.10 — GTNH 2.9.x** 的 AI 智能体同伴模组，基于 [minecraft-numen（言出法随）](https://github.com/Dwinovo/minecraft-numen) 移植，并结合 GTNH 模组生态持续适配各类联动插件。
+**NumenNH** 是面向 **Minecraft 1.7.10 — GTNH 2.9.x** 的 AI 智能体同伴模组，基于 [minecraft-numen（言出法随）](https://github.com/Dwinovo/minecraft-numen) 移植的非官方 1.7.10 / GTNH 社区版本，并结合 GTNH 模组生态持续适配各类联动插件。
 
 ## 基本信息
 
@@ -265,8 +265,8 @@ NumenNH 同时支持作为 **MCP Server（外接大脑）** 与 **MCP Client（�
 所有开发期联动与前置模组（NEI、GT5-Unofficial、IC2、AE2 等）均通过 `devOnlyNonPublishable` 引入，不会打入发行 JAR；`Angelica` 为仅客户端开发运行依赖（经 `compileOnly` 与 `clientOnlyRuntime` 仅注入 `runClient*`，避免 `runServer*` 触发其服务端 RFB 缺陷）。
 
 ```bash
-# 运行全部单元测试并构建发行 JAR（含 Mixin refmap 与重混淆）
-./gradlew clean test build
+# 运行全部模块单元测试并构建发行 JAR（含 Mixin refmap 与重混淆）
+./gradlew clean check build
 
 # 启动开发服务端（可选自动 PoC 自检）
 ./gradlew runServer21

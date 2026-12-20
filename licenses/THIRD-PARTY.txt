@@ -2,8 +2,9 @@ NumenNH — Third-Party Licenses & Notices
 ==========================================
 
 In addition to NumenNH's own LGPL-3.0 source code (originally derived from
-minecraft-numen by Dwinovo, LGPL-3.0), the distributed JAR includes the
-following third-party software libraries, build scaffolds, and visual assets.
+minecraft-numen by Dwinovo, LGPL-3.0; modified and ported to Minecraft 1.7.10 /
+GTNH 2.9 in 2026 by liansishen), the distributed JAR includes the following
+third-party software libraries, build scaffolds, data snapshots, and visual assets.
 
 Full license texts are shipped under `licenses/third-party/` in the repository
 and under `META-INF/third-party/` in the built JAR (with LuaJ's MIT text also
@@ -30,12 +31,12 @@ Notes:
   (https://github.com/luaj/luaj, MIT, commit daf3da94e3cd) with fixes from
   FiguraMC/luaj (MIT).
 
-Visual Assets
--------------
+Data & Visual Assets
+--------------------
 
 Asset Set                                         Version     License                     License File
 ------------------------------------------------  ----------  --------------------------  ---------------------------------------------
 Lucide Icons (assets/numennh/icons/*.svg, 67)     1.94.0      ISC                         ISC-lucide.txt
-models.dev provider logos (numen_provider_logos)  snapshot    MIT                         MIT-models-dev.txt
+models.dev catalog & logos (numen_models_snapshot.json, numen_provider_logos)  snapshot  MIT  MIT-models-dev.txt
 
 See `licenses/ASSETS.txt` for asset provenance and trademark notices.
