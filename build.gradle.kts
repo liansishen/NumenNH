@@ -3,6 +3,7 @@ import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.Usage
 import org.gradle.api.file.DuplicatesStrategy
 import org.gradle.jvm.tasks.Jar
+import org.gradle.language.jvm.tasks.ProcessResources
 
 plugins {
     id("com.gtnewhorizons.gtnhconvention")
@@ -26,6 +27,21 @@ dependencies {
     coreBundleUnpacked(project(path = ":core:bundle", configuration = "bundledDir"))
     clientOnlyRuntime("com.github.GTNewHorizons:Angelica:2.2.56:dev") {
         isTransitive = false
+    }
+}
+
+tasks.named<ProcessResources>("processResources") {
+    from(file("skills/minecraft")) {
+        into("numen_minecraft/skills/minecraft")
+    }
+    from(file("skills/gregtech")) {
+        into("plugins/gregtech/numen/skills/gregtech")
+    }
+    from(file("skills/tconstruct")) {
+        into("plugins/tconstruct/numen/skills/tconstruct")
+    }
+    from(file("skills/nei")) {
+        into("plugins/nei/numen/skills/nei")
     }
 }
 

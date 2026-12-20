@@ -1,5 +1,7 @@
 package com.dwinovo.numen.plugins.minecraft.plugins;
 
+import java.nio.file.Path;
+
 import com.hepdd.numen.NumenMod;
 import com.dwinovo.numen.api.platform.Services;
 
@@ -16,29 +18,29 @@ public final class Builtin {
         Gate gate = new Gate(
             Services.platform()::isModLoaded,
             inJar -> Services.platform().modResource(NumenMod.MODID, inJar));
-        gate.openClientMod("NotEnoughItems", "nei", () -> NeiOnForge::install);
-        gate.open("gregtech", "gregtech", () -> GregTechOnForge::install);
-        gate.open("TConstruct", "tconstruct", () -> TConstructOnForge::install);
+        gate.openClientMod("NotEnoughItems", "nei", content -> () -> NeiOnForge.install(content));
+        gate.open("gregtech", "gregtech", content -> () -> GregTechOnForge.install(content));
+        gate.open("TConstruct", "tconstruct", content -> () -> TConstructOnForge.install(content));
     }
 
     private static final class NeiOnForge {
 
-        static void install() {
-            com.dwinovo.numen.plugins.nei.NumenNei.install();
+        static void install(Path content) {
+            com.dwinovo.numen.plugins.nei.NumenNei.install(content);
         }
     }
 
     private static final class GregTechOnForge {
 
-        static void install() {
-            com.dwinovo.numen.plugins.gregtech.NumenGregTech.install();
+        static void install(Path content) {
+            com.dwinovo.numen.plugins.gregtech.NumenGregTech.install(content);
         }
     }
 
     private static final class TConstructOnForge {
 
-        static void install() {
-            com.dwinovo.numen.plugins.tconstruct.NumenTConstruct.install();
+        static void install(Path content) {
+            com.dwinovo.numen.plugins.tconstruct.NumenTConstruct.install(content);
         }
     }
 }

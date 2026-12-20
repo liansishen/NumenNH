@@ -32,16 +32,13 @@ public final class LocateApi {
     }
 
     /** 找哪种结构。 */
-    public record Structure(@Doc("Structure id or #tag: minecraft:stronghold, minecraft:fortress, "
-            + "minecraft:bastion_remnant, minecraft:ancient_city, minecraft:end_city, minecraft:monument, "
-            + "minecraft:mansion, minecraft:pillager_outpost, or a family tag such as #minecraft:village or "
-            + "#minecraft:ruined_portal; the world-atlas skill lists every one.") String structure) {}
+    public record Structure(@Doc("Structure id to locate on 1.7.10. Currently only minecraft:stronghold is "
+            + "natively supported (the 3 strongholds in the overworld); see the world-atlas skill.") String structure) {}
 
     @Fn("Find the nearest structure of a type: its column, compass direction and distance.")
     @Example("minecraft.find_structure(\"minecraft:stronghold\")")
-    @Example("minecraft.find_structure(\"#minecraft:ruined_portal\")")
-    @Note("Searches YOUR CURRENT dimension only: fortresses and bastions are in the Nether, end cities in the End. "
-            + "You stand still until it answers; nothing is loaded or changed.")
+    @Note("Searches YOUR CURRENT dimension only. On 1.7.10 only minecraft:stronghold is supported; for villages, "
+            + "temples, mineshafts, or nether fortresses, locate a suitable biome first or explore directly.")
     @Note("For the stronghold this replaces throwing eyes of ender: save the eyes for the portal frames.")
     @Note("Travel to the column with minecraft.walk, then `minecraft.find_blocks` finds its actual blocks.")
     @SeeAlso({"minecraft.find_biome", "minecraft.find_blocks"})
@@ -50,13 +47,15 @@ public final class LocateApi {
     }
 
     /** 找哪种群系。 */
-    public record Biome(@Doc("Biome id or #tag: minecraft:warped_forest (endermen for pearls), "
-            + "minecraft:soul_sand_valley, minecraft:desert, minecraft:plains, minecraft:dark_forest, or a family tag "
-            + "such as #minecraft:is_forest or #minecraft:is_ocean; the world-atlas skill lists every one.")
+    public record Biome(@Doc("1.7.10 biome id or #tag: minecraft:plains, minecraft:desert, minecraft:forest, "
+            + "minecraft:extreme_hills, minecraft:ocean, or one of the 10 family tags (#minecraft:is_forest, "
+            + "#minecraft:is_ocean, #minecraft:is_mountain, #minecraft:is_hill, #minecraft:is_jungle, "
+            + "#minecraft:is_badlands, #minecraft:is_river, #minecraft:is_beach, #minecraft:is_nether, "
+            + "#minecraft:is_end); the world-atlas skill lists them all.")
                         String biome) {}
 
     @Fn("Find the nearest biome of a type: its column, compass direction and distance.")
-    @Example("minecraft.find_biome(\"minecraft:warped_forest\")")
+    @Example("minecraft.find_biome(\"minecraft:plains\")")
     @Example("minecraft.find_biome(\"#minecraft:is_forest\")")
     @Note("Searches YOUR CURRENT dimension only, about 6400 blocks out. You stand still until it answers; nothing "
             + "is loaded or changed.")

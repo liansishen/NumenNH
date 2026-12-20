@@ -1,5 +1,7 @@
 package com.dwinovo.numen.plugins.gregtech;
 
+import java.nio.file.Path;
+
 import com.dwinovo.numen.api.NumenPlugins;
 import com.dwinovo.numen.api.Questions;
 
@@ -13,7 +15,14 @@ public final class NumenGregTech {
     private NumenGregTech() {}
 
     public static void install() {
+        install(null);
+    }
+
+    public static void install(Path content) {
         NumenPlugins.register(NAMESPACE, numen -> {
+            if (content != null) {
+                numen.bundleContent(content);
+            }
             numen.guide(GregTechGuide.TEXT);
             numen.taskRunner(GregTechToolTaskRecord.class, GregTechToolTask::new);
             numen.answer(Questions.ITEM_DURABILITY, "gt_tool", GregTechDescribers::readToolDurability);

@@ -13,7 +13,6 @@ import com.dwinovo.numen.api.client.ui.mc.McDrawSurface;
 import com.dwinovo.numen.api.data.ModLanguageData;
 import com.dwinovo.numen.api.library.EntryId;
 import com.dwinovo.numen.api.mind.Mount;
-import com.dwinovo.numen.api.plugin.PluginRoster;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,10 +45,10 @@ final class SkillSources {
                 mine.add(new Source(ns, ClientMc.i18n(ModLanguageData.Keys.SKILL_SOURCE_MINE)));
                 continue;
             }
-            ClientLibraries.Plugin plugin = ClientLibraries.plugins().stream().filter(p -> p.id().equals(ns)).findFirst().orElse(null);
-            if (plugin != null && plugin.source() == PluginRoster.Source.BUNDLED) {
+            if (ns.equals("minecraft") || ns.equals("numen")) {
                 bundled.add(new Source(ns, ClientMc.i18n(ModLanguageData.Keys.SKILL_SOURCE_NUMEN)));
             } else {
+                ClientLibraries.Plugin plugin = ClientLibraries.plugins().stream().filter(p -> p.id().equals(ns)).findFirst().orElse(null);
                 plugins.add(new Source(ns, ClientMc.i18n(ModLanguageData.Keys.SKILL_SOURCE_PLUGIN, plugin == null ? ns : plugin.name())));
             }
         }

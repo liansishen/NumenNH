@@ -1,5 +1,7 @@
 package com.dwinovo.numen.plugins.nei;
 
+import java.nio.file.Path;
+
 import com.dwinovo.numen.api.NumenPlugins;
 
 /**
@@ -13,9 +15,16 @@ public final class NumenNei {
 
     private NumenNei() {}
 
-    /** 由 {@code Gate#openClientMod} 放行后调用，两侧无条件登记。 */
     public static void install() {
+        install(null);
+    }
+
+    /** 由 {@code Gate#openClientMod} 放行后调用，两侧无条件登记。 */
+    public static void install(Path content) {
         NumenPlugins.registerForClientMod(NAMESPACE, TARGET_MOD, numen -> {
+            if (content != null) {
+                numen.bundleContent(content);
+            }
             numen.guide(NeiGuide.TEXT);
             numen.api(NeiApi.class);
         });

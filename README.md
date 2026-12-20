@@ -23,7 +23,7 @@
 
 | 命名空间 | 目标模组 | 运行侧 | 状态 | 能力概要 |
 | :--- | :--- | :--- | :--- | :--- |
-| `minecraft` | 原版（内置核心插件） | 双端 | 已适配 | 21 组 Lua 工具 API、16 类长时任务执行器、4 条生存本能链、1.7.10 寻路与调试渲染、60 份内置脚本/人设/技能资源 |
+| `minecraft` | 原版（内置核心插件） | 双端 | 已适配 | 21 组 Lua 工具 API、16 类长时任务执行器、4 条生存本能链、1.7.10 寻路与调试渲染、内置 Lua 模块/人设与 12 项中文 1.7.10 技能 |
 | `nei` | `NotEnoughItems` | 客户端（按需启用） | 已适配 | `nei.recipes`、`nei.uses`、`nei.info`、`nei.search` 四个查询函数 |
 | `gregtech` | `gregtech` | 双端（按需启用） | 已适配 | GT 机器/多方块/蒸汽/矿石状态与扫描、ModularUI 1/2 容器槽位兼容、GT 工具耐久/电量/流体、一键取产物与虚拟编程电路 |
 | `tconstruct` | `TConstruct` | 双端（按需启用） | 已适配 | 匠魂工具真实耐久（`InfiTool`）/损毁/无耐久/强化详情与冶炼炉/铸造状态 |
@@ -38,7 +38,7 @@
   - 时间与指令：`time`、`command`
 - **任务与本能**：内置 16 类长时任务执行器与 4 条生存本能链（`MLGChain`、`BreathChain`、`MobDefenseChain`、`UnstuckChain`）。
 - **寻路与调试**：适配 1.7.10 的寻路实现及客户端路径调试渲染。
-- **内置资源**：包含 60 份随包分发的 `numen_minecraft/` Lua 模块、人设（persona）与技能（skills）资源。
+- **内置资源**：包含随包分发的 `numen_minecraft/` Lua 模块与人设（persona），以及由根目录 `skills/minecraft/` 统一维护打包的 12 项中文 1.7.10 / GTNH 技能（含 4 份建筑与装饰参考）。
 
 ### `nei`（GTNH NEI 联动插件）
 
@@ -65,6 +65,28 @@
 - **真实耐久读取**：通过可扩展 `Questions.ITEM_DURABILITY` 协议读取 `InfiTool` 中的 `Damage` / `TotalDurability` / `Broken`，在 `minecraft.items()` 与 `<inventory>` 中直接显示真实耐久数值与损毁状态（不再显示原版归一化的 `/ 100`）。
 - **物品与方块描述**：工具附加 `tinker_*` 摘要字段（强化 X 无耐久、采掘等级、挖掘速度、剩余强化槽、弹药与 Flux RF 电量）；冶炼炉控制器与铸造台/盆暴露 `smeltery_*` / `casting_*` 状态。
 - **提供接口**：`tconstruct.inspect_tool`（返回真实耐久、部件材质、强化词条与完整属性）。
+
+## 内置技能（`skills/`）
+
+所有内置与联动插件技能统一存放在项目根目录 [`skills/`](skills/README.md) 中，全部面向 **Minecraft 1.7.10 / GTNH 2.9.x** 撰写为简体中文。构建时由 `build.gradle.kts` 的 `processResources` 自动打包进 JAR 对应路径，随插件启用同步到客户端库目录 `config/numennh/client/library/skills/<命名空间>/`。
+
+| 技能名 | 命名空间 | 启用条件 | 功能说明 | 路径 |
+| :--- | :--- | :--- | :--- | :--- |
+| `survival-basics` | `minecraft` | 始终启用 | 1.7.10 生命/回血、GTNH 食物多样性、环境伤害、光照 ≤ 7 刷怪规则、昼夜与死亡 | `skills/minecraft/survival-basics/` |
+| `mining-and-ores` | `minecraft` | 始终启用 | Y=0～255 高度、GT 3×3 区块大矿脉与小矿指示、早期矿脉层位、工具采掘等级与地下安全 | `skills/minecraft/mining-and-ores/` |
+| `crafting-and-smelting` | `minecraft` | 始终启用 | 2×2/3×3 合成、GTNH 必查 NEI 原则、GT 工具耗耐久、1.7.10 熔炉与燃料燃值 | `skills/minecraft/crafting-and-smelting/` |
+| `farming-and-animals` | `minecraft` | 始终启用 | 1.7.10 耕地/作物与 GTNH 农业扩展、动物繁殖驯服、1.7.10 钓鱼机制 | `skills/minecraft/farming-and-animals/` |
+| `mobs-and-combat` | `minecraft` | 始终启用 | 无攻击冷却、剑右键格挡、暴击、匠魂武器推荐、生物速查与精英怪应对 | `skills/minecraft/mobs-and-combat/` |
+| `enchanting-and-brewing` | `minecraft` | 始终启用 | 1.7.10 附魔台（无青金石/全额扣级）、铁砧、酿造台（无燃料）与全部药水配方 | `skills/minecraft/enchanting-and-brewing/` |
+| `the-nether` | `minecraft` | 始终启用 | 下界传送门 8:1 映射、单一 `Hell` 群系、Y≤31 岩浆海、要塞与 GTNH 下界矿物安全 | `skills/minecraft/the-nether/` |
+| `the-end` | `minecraft` | 始终启用 | 3 座要塞定位（640～1152 格）、末地主岛、无铁笼水晶、末影龙与龙蛋采集 | `skills/minecraft/the-end/` |
+| `villagers-and-trading` | `minecraft` | 始终启用 | 1.7.10 固定职业规则、交易刷新、有效木门繁殖、铁傀儡与僵尸村民治愈 | `skills/minecraft/villagers-and-trading/` |
+| `world-atlas` | `minecraft` | 始终启用 | 1.7.10 结构定位（`stronghold`）、10 个群系族标签及常见原版群系规范名 | `skills/minecraft/world-atlas/` |
+| `game-progression` | `minecraft` | 始终启用 | GTNH 2.9.x 真实科技树进度（石器/燧石 → 蒸汽 → LV → MV/HV 及多方块） | `skills/minecraft/game-progression/` |
+| `building-design` | `minecraft` | 始终启用 | 1.7.10 建筑选址、分区、屋顶与防刷怪照明（附 `industrial_factory`、`chinese_classical`、`medieval_cottage`、`decoration_1710` 4 份参考） | `skills/minecraft/building-design/` |
+| `gt5u-automation` | `gregtech` | 安装 GT5u | GT5u 机器状态/槽位/流体/虚拟电路、九宫格真工具交互、矿脉/机器扫描与防爆安全 | `skills/gregtech/gt5u-automation/` |
+| `tconstruct-guide` | `tconstruct` | 安装匠魂 | `InfiTool` 真实耐久、`tconstruct.inspect_tool`、早期工匠过渡与冶炼炉/铸造状态 | `skills/tconstruct/tconstruct-guide/` |
+| `nei-recipes` | `nei` | 客户端安装 NEI | `nei.search` / `recipes` / `uses` / `info` 配方核实标准工作流 | `skills/nei/nei-recipes/` |
 
 ## 当前适配状态与限制
 
@@ -106,5 +128,6 @@
 - `src/main/java/com/hepdd/numen/`：GTNH 模组入口（`NumenMod`、`CommonProxy`、`ClientProxy`）、Mixin（`mixin/`）与实机自检套（`poc/`）。
 - `src/main/java/com/dwinovo/numen/api/`：与上游对齐的平台抽象、网络、UI、MCP、数据库与插件框架层（含 `META-INF/services/` SPI 实现）。
 - `src/main/java/com/dwinovo/numen/plugins/`：已适配插件实现（`minecraft/`、`nei/`、`gregtech/`、`tconstruct/`）。
-- `src/main/resources/`：`mcmod.info`、`mixins.numennh.json`、`assets/numennh/` 以及内置 `numen/`、`numen_minecraft/` 脚本与技能资源。
+- `skills/`：统一管理的 1.7.10 / GTNH 中文技能库（`minecraft/`、`gregtech/`、`tconstruct/`、`nei/`），构建时自动打包进 JAR。
+- `src/main/resources/`：`mcmod.info`、`mixins.numennh.json`、`assets/numennh/` 以及内置 `numen/`、`numen_minecraft/` Lua 模块与人设资源。
 - `core/`：上游引入的平台无关核心子模块（经 `:core:bundle` 打包并重定向 Gson / CommonMark / SLF4J）。

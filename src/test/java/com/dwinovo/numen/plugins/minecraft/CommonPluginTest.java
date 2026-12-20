@@ -13,6 +13,7 @@ import java.util.Random;
 
 import org.junit.Test;
 
+import com.dwinovo.numen.api.library.FrontMatter;
 import com.dwinovo.numen.api.task.BrainChains;
 import com.dwinovo.numen.api.task.Task;
 import com.dwinovo.numen.api.task.reflex.Reflex;
@@ -127,6 +128,67 @@ public class CommonPluginTest {
                 String err = ScriptEngine.IN_USE.check(res, src);
                 assertTrue("lua syntax error in " + res + ": " + err, err == null || err.isBlank());
             }
+        }
+    }
+
+    @Test
+    public void bundledSkillsAreLocalizedAndFreeOf121References() throws Exception {
+        String[] skills = {
+            "/numen_minecraft/skills/minecraft/survival-basics/SKILL.md",
+            "/numen_minecraft/skills/minecraft/mining-and-ores/SKILL.md",
+            "/numen_minecraft/skills/minecraft/crafting-and-smelting/SKILL.md",
+            "/numen_minecraft/skills/minecraft/farming-and-animals/SKILL.md",
+            "/numen_minecraft/skills/minecraft/mobs-and-combat/SKILL.md",
+            "/numen_minecraft/skills/minecraft/enchanting-and-brewing/SKILL.md",
+            "/numen_minecraft/skills/minecraft/the-nether/SKILL.md",
+            "/numen_minecraft/skills/minecraft/the-end/SKILL.md",
+            "/numen_minecraft/skills/minecraft/villagers-and-trading/SKILL.md",
+            "/numen_minecraft/skills/minecraft/world-atlas/SKILL.md",
+            "/numen_minecraft/skills/minecraft/game-progression/SKILL.md",
+            "/numen_minecraft/skills/minecraft/building-design/SKILL.md",
+            "/plugins/gregtech/numen/skills/gregtech/gt5u-automation/SKILL.md",
+            "/plugins/tconstruct/numen/skills/tconstruct/tconstruct-guide/SKILL.md",
+            "/plugins/nei/numen/skills/nei/nei-recipes/SKILL.md"
+        };
+        String[] references = {
+            "/numen_minecraft/skills/minecraft/building-design/references/industrial_factory.md",
+            "/numen_minecraft/skills/minecraft/building-design/references/chinese_classical.md",
+            "/numen_minecraft/skills/minecraft/building-design/references/medieval_cottage.md",
+            "/numen_minecraft/skills/minecraft/building-design/references/decoration_1710.md"
+        };
+        String[] forbidden = {
+            "1.21", "deepslate", "netherite", "warden", "bastion_remnant", "warped_forest"
+        };
+
+        for (String res : skills) {
+            String raw = readResource(res);
+            FrontMatter.Parsed parsed = FrontMatter.parse(raw);
+            String name = parsed.frontmatter().get("name");
+            String desc = parsed.frontmatter().get("description");
+            assertNotNull("missing name frontmatter in " + res, name);
+            assertFalse("blank name frontmatter in " + res, name.isBlank());
+            assertNotNull("missing description frontmatter in " + res, desc);
+            assertTrue("description must contain Chinese text in " + res + ": " + desc,
+                desc.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN));
+            assertNoForbidden(res, raw, forbidden);
+        }
+        for (String res : references) {
+            String raw = readResource(res);
+            assertNoForbidden(res, raw, forbidden);
+        }
+    }
+
+    private String readResource(String res) throws Exception {
+        try (InputStream in = getClass().getResourceAsStream(res)) {
+            assertNotNull("missing bundled skill resource: " + res, in);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static void assertNoForbidden(String res, String content, String[] forbidden) {
+        String lower = content.toLowerCase(java.util.Locale.ROOT);
+        for (String word : forbidden) {
+            assertFalse("unexpected 1.21 reference '" + word + "' in " + res, lower.contains(word));
         }
     }
 }
