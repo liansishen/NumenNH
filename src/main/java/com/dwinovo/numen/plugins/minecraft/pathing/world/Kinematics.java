@@ -50,8 +50,8 @@ public final class Kinematics {
     private static final double CLIMB_DOWN_SPEED = 0.15;
     /** 两次起跳之间至少隔这么多刻:原版起跳后 {@code noJumpDelay} 置为 10,按着跳也要等它减到 0。 */
     public static final int JUMP_DELAY = 10;
-    /** 速度小于它原版就归零。 */
-    public static final double REST = 0.003;
+    /** 速度小于它原版 1.7.10 就归零({@code EntityLivingBase.onLivingUpdate} 为 0.005D)。 */
+    public static final double REST = 0.005;
 
     private Kinematics() {}
 
@@ -234,8 +234,8 @@ public final class Kinematics {
     public static final double FLY_VERTICAL_DRAG = 0.6;
     /** 飞着按跳或潜行每刻加的竖直速度是飞行速度的几倍({@code LocalPlayer.aiStep} 的 {@code * 3.0F})。 */
     public static final float FLY_LIFT = 3.0F;
-    /** 疾跑时飞行速度翻倍({@code Player.getFlyingSpeed})。 */
-    private static final float FLY_SPRINT = 2.0F;
+    /** 1.7.10 {@code EntityPlayer.moveEntityWithHeading} 飞行时恒用 {@code getFlySpeed()}，无疾跑 ×2 加速。 */
+    private static final float FLY_SPRINT = 1.0F;
     /** 滑翔时水平、竖直速度每刻乘的系数({@code LivingEntity.travel} 滑翔分支末尾的 {@code 0.99F, 0.98F, 0.99F})。 */
     private static final double GLIDE_HORIZONTAL_DRAG = 0.99F;
     private static final double GLIDE_VERTICAL_DRAG = 0.98F;

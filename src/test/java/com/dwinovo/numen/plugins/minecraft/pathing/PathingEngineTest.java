@@ -240,4 +240,22 @@ public class PathingEngineTest {
         assertTrue(ring.contains(3, 64, 0, null));
         assertFalse(ring.contains(6, 64, 0, null));
     }
+
+    @Test
+    public void testFlightKinematicsMatches1710() {
+        double sprintFly = Kinematics.flySpeed(0.05F, true);
+        double normalFly = Kinematics.flySpeed(0.05F, false);
+        double expected = (0.05D * 0.98D) / (1.0D - 0.91D);
+        assertEquals(normalFly, sprintFly, 1e-6);
+        assertEquals(expected, sprintFly, 1e-6);
+        assertEquals(0.005D, Kinematics.REST, 1e-9);
+
+        Kinematics.Motion start = new Kinematics.Motion(Vec3d.ZERO, Vec3d.ZERO);
+        Kinematics.Motion sprinting = Kinematics.fly(start,
+            new Kinematics.Keys(1, 0, false, false, true, 0.0F, 0.0F, false), 0.05F);
+        Kinematics.Motion normal = Kinematics.fly(start,
+            new Kinematics.Keys(1, 0, false, false, false, 0.0F, 0.0F, false), 0.05F);
+        assertEquals(normal.pos().z(), sprinting.pos().z(), 1e-9);
+        assertEquals(normal.pos().x(), sprinting.pos().x(), 1e-9);
+    }
 }

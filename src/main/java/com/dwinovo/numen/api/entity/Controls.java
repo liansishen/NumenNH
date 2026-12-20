@@ -92,7 +92,7 @@ public final class Controls {
 
         float forward = axis(Key.FORWARD, Key.BACK);
         float left = axis(Key.LEFT, Key.RIGHT);
-        if (held(Key.SNEAK)) {
+        if (held(Key.SNEAK) && !body.capabilities.isFlying) {
             forward *= SNEAK_SLOWDOWN;
             left *= SNEAK_SLOWDOWN;
         }

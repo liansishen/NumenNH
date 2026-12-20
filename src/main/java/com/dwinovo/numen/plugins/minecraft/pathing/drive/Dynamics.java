@@ -108,8 +108,8 @@ interface Dynamics {
             public List<Action> actions(float yaw, float pitch) {
                 // 创造飞行里俯仰不进物理,只决定看哪儿:朝前方的点看,幅度打折,陡爬时不直视天空
                 pitch *= LOOK_SHARE;
-                // 前后(疾飞、平飞、后退)、松开,和左右平移:贴着目标做细调时不必先把脸转过去
-                int[][] drive = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+                // 前后、松开,和左右平移:1.7.10 飞行无疾跑加速,去掉冗余的疾飞候选
+                int[][] drive = {{0, 0, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
                 List<Action> all = new ArrayList<>();
                 for (int lift : new int[] {0, 1, -1}) {
                     for (int[] d : drive) {
