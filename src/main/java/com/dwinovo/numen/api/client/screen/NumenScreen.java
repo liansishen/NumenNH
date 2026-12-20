@@ -558,6 +558,8 @@ public final class NumenScreen extends GuiScreen {
      * 照原版创造模式物品栏的做法,下一次按键或松键时清掉。
      */
     private boolean ignoreTextInput;
+    private final com.dwinovo.numen.api.client.ui.mc.Lwjgl3ifyIme.Session ime =
+        new com.dwinovo.numen.api.client.ui.mc.Lwjgl3ifyIme.Session();
     private final com.dwinovo.numen.api.client.ui.widget.UiRoot searchUi = new com.dwinovo.numen.api.client.ui.widget.UiRoot();
     private com.dwinovo.numen.api.client.ui.widget.TextField searchField;
     /** 侧栏给搜索框划的矩形(每帧由 ChatPage 按侧栏的宽算);收起时不可见、不接字。 */
@@ -597,6 +599,7 @@ public final class NumenScreen extends GuiScreen {
     @Override
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
+        ime.begin();
         // 输入框的真控件挂到本屏上:只注册事件、不进 renderables,画面归 NumenUI。
         // 屏幕作用域——关屏时在 removed() 卸掉。
         // 对话里卡片的输入框(拒绝理由、"其他"回答)接字的这段时间,输入行让出键盘,写完再拿回来
@@ -1248,6 +1251,7 @@ public final class NumenScreen extends GuiScreen {
             return handled;
         }
         if (center() == chatView && chatView.closeOverlay()) {
+            ignoreTextInput = true;
             return true;   // 对话里放大看的那张图:Esc 收起
         }
         if (settingsLive()) {   // 设置窗口:Esc 先在窗口里退一步,没得退了关窗口;别的键给它,它不要的落到屏幕上的真输入框
@@ -1272,13 +1276,15 @@ public final class NumenScreen extends GuiScreen {
             return searchUi.keyPressed(keyCode, modifiers);
         }
         if (modalOpen()) {
-            if (!cardLive()) return true;   // 淡出那几帧:键一概不接,免得 Esc 落到面板上把它整个关了
+            if (!cardLive()) {
+                ignoreTextInput = true;
+                return true;   // 淡出那几帧:键一概不接,免得 Esc 落到面板上把它整个关了
+            }
             if (modalCard.keyPressed(keyCode, modifiers)) return true;   // Tab/回车/Esc 归卡(Esc 收卡,不关面板)
             return false;
         }
         if (setupLive()) {   // 配置页开着:键整个归它(Esc 收菜单、再退这一页)
-            summon.keyPressed(keyCode, modifiers);
-            return true;
+            return summon.keyPressed(keyCode, modifiers);
         }
         // Alt+↑/↓、Ctrl+Tab / Ctrl+Shift+Tab:切到上一个、下一个会话(Telegram 桌面版的键)
         boolean altArrow = com.dwinovo.numen.api.client.ui.KeyCodes.alt(modifiers)
@@ -1722,6 +1728,16 @@ public final class NumenScreen extends GuiScreen {
 
     @Override
     protected void keyTyped(char typedChar, int lwjglKey) {
+        if (lwjglKey == 0) {
+            if (ignoreTextInput) {
+                ignoreTextInput = false;
+                return;
+            }
+            if (typedChar >= 32 && typedChar != 127) {
+                onCharTyped(typedChar);
+            }
+            return;
+        }
         ignoreTextInput = false;
         int glfwKey = LwjglKeyMap.canonicalFromLwjgl(lwjglKey);
         int mods = LwjglKeyMap.currentModifiers();
@@ -1735,7 +1751,7 @@ public final class NumenScreen extends GuiScreen {
             }
             return;
         }
-        if (!KeyCodes.ctrl(mods) && !KeyCodes.alt(mods) && typedChar >= 32 && typedChar != 127) {
+        if (!ime.isActive() && !KeyCodes.ctrl(mods) && !KeyCodes.alt(mods) && typedChar >= 32 && typedChar != 127) {
             onCharTyped(typedChar);
         }
     }
@@ -1790,6 +1806,7 @@ public final class NumenScreen extends GuiScreen {
     @Override
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
+        ime.end();
         if (room == null && conv != null && inputBar != null) Conversations.instance().setDraft(conv, inputBar.text());
         panelLayer.release();
         super.onGuiClosed();

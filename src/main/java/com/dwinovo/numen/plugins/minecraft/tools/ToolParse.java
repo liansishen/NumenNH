@@ -105,12 +105,7 @@ public final class ToolParse {
     }
 
     private static Block blockById(String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return null;
-        }
-        String key = raw.indexOf(':') >= 0 ? raw : "minecraft:" + raw;
-        Object obj = cpw.mods.fml.common.registry.GameData.getBlockRegistry().getObject(key);
-        return obj instanceof Block b ? b : null;
+        return McRegistries.findBlock(raw);
     }
 
     @SuppressWarnings("unchecked")

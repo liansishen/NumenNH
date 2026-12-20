@@ -36,7 +36,7 @@ public final class DigTime {
         if (creative) {
             return 1;
         }
-        float hardness = state.block().getBlockHardness(null, 0, 0, 0);
+        float hardness = state.safeHardness();
         return ticksForHardness(mining, tool, state, hardness, eyeInWater, grounded);
     }
 

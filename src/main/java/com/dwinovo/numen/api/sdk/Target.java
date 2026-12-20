@@ -4,13 +4,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import net.minecraft.block.Block;
-import net.minecraft.util.ResourceLocation;
 
 import com.dwinovo.numen.api.compat.BlockPos;
 import com.dwinovo.numen.api.compat.McRegistries;
 import com.dwinovo.numen.script.ScriptType;
-
-import cpw.mods.fml.common.registry.GameData;
 
 public record Target(BlockPos cell, Block block) {
 
@@ -37,11 +34,12 @@ public record Target(BlockPos cell, Block block) {
             if (t == null || t.containsKey("id") || !(t.get("name") instanceof String name)) {
                 return new Target(cell, null);
             }
-            ResourceLocation id = Builtin.parseId(name);
-            if (id == null || !GameData.getBlockRegistry().containsKey(id.toString())) {
+            String key = Builtin.validateId(name);
+            Block block = key == null ? null : McRegistries.findBlock(key);
+            if (block == null) {
                 throw new BadValue("expected a Block's name to be a block id; got " + BadValue.given(value));
             }
-            return new Target(cell, GameData.getBlockRegistry().getObject(id.toString()));
+            return new Target(cell, block);
         }
 
         @Override

@@ -461,7 +461,7 @@ public final class Cells {
                 palette = new Seen[p.tagCount()];
                 for (int n = 0; n < palette.length; n++) {
                     NBTTagCompound e = p.getCompoundTagAt(n);
-                    Block block = GameData.getBlockRegistry().getObject(e.getString("id"));
+                    Block block = McRegistries.findBlock(e.getString("id"));
                     if (block == null) {
                         block = Blocks.air;
                     }

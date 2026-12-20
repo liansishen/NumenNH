@@ -1,9 +1,15 @@
 package com.dwinovo.numen.api.compat;
 
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
@@ -19,7 +25,110 @@ public final class McRegistries {
     public static final String AIR_ID = "minecraft:air";
     public static final String PLAYER_ID = "minecraft:player";
 
+    private static volatile int cachedItemRegistrySize = -1;
+    private static volatile Map<String, Item> itemByLowerKey = Map.of();
+    private static volatile int cachedBlockRegistrySize = -1;
+    private static volatile Map<String, Block> blockByLowerKey = Map.of();
+
     private McRegistries() {}
+
+    public static String normalizeRegistryKey(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        return raw.indexOf(':') >= 0 ? raw : "minecraft:" + raw;
+    }
+
+    public static Item findItem(String raw) {
+        String key = normalizeRegistryKey(raw);
+        if (key == null) {
+            return null;
+        }
+        Item exact = GameData.getItemRegistry().getObject(key);
+        if (exact != null) {
+            return exact;
+        }
+        return itemLowerIndex().get(key.toLowerCase(Locale.ROOT));
+    }
+
+    public static Block findBlock(String raw) {
+        String key = normalizeRegistryKey(raw);
+        if (key == null) {
+            return null;
+        }
+        if (AIR_ID.equalsIgnoreCase(key)) {
+            return Blocks.air;
+        }
+        if (GameData.getBlockRegistry().containsKey(key)) {
+            Block exact = GameData.getBlockRegistry().getObject(key);
+            if (exact != null) {
+                return exact;
+            }
+        }
+        return blockLowerIndex().get(key.toLowerCase(Locale.ROOT));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Item> itemLowerIndex() {
+        var registry = GameData.getItemRegistry();
+        int size = registry.getKeys().size();
+        Map<String, Item> current = itemByLowerKey;
+        if (cachedItemRegistrySize == size && !current.isEmpty()) {
+            return current;
+        }
+        synchronized (McRegistries.class) {
+            size = registry.getKeys().size();
+            if (cachedItemRegistrySize == size && !itemByLowerKey.isEmpty()) {
+                return itemByLowerKey;
+            }
+            Map<String, Item> rebuilt = new HashMap<>(size * 2);
+            for (Object keyObj : registry.getKeys()) {
+                if (keyObj == null) {
+                    continue;
+                }
+                String key = String.valueOf(keyObj);
+                Item item = registry.getObject(key);
+                if (item != null) {
+                    rebuilt.putIfAbsent(key.toLowerCase(Locale.ROOT), item);
+                }
+            }
+            Map<String, Item> view = Collections.unmodifiableMap(rebuilt);
+            itemByLowerKey = view;
+            cachedItemRegistrySize = size;
+            return view;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Block> blockLowerIndex() {
+        var registry = GameData.getBlockRegistry();
+        int size = registry.getKeys().size();
+        Map<String, Block> current = blockByLowerKey;
+        if (cachedBlockRegistrySize == size && !current.isEmpty()) {
+            return current;
+        }
+        synchronized (McRegistries.class) {
+            size = registry.getKeys().size();
+            if (cachedBlockRegistrySize == size && !blockByLowerKey.isEmpty()) {
+                return blockByLowerKey;
+            }
+            Map<String, Block> rebuilt = new HashMap<>(size * 2);
+            for (Object keyObj : registry.getKeys()) {
+                if (keyObj == null) {
+                    continue;
+                }
+                String key = String.valueOf(keyObj);
+                Block block = registry.getObject(key);
+                if (block != null && (block != Blocks.air || AIR_ID.equalsIgnoreCase(key))) {
+                    rebuilt.putIfAbsent(key.toLowerCase(Locale.ROOT), block);
+                }
+            }
+            Map<String, Block> view = Collections.unmodifiableMap(rebuilt);
+            blockByLowerKey = view;
+            cachedBlockRegistrySize = size;
+            return view;
+        }
+    }
 
     public static String itemId(Item item) {
         if (item == null) {

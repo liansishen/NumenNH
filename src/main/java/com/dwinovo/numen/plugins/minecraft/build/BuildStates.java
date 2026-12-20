@@ -17,8 +17,6 @@ import com.dwinovo.numen.api.compat.BlockState17;
 import com.dwinovo.numen.api.compat.Direction;
 import com.dwinovo.numen.api.compat.McRegistries;
 
-import cpw.mods.fml.common.registry.GameData;
-
 /**
  * 1.7.10 方块文本解析、规范化与建造合法性收口（支持 {@code modid:block[@meta]} 及 {@code [meta=N]}）。
  */
@@ -88,11 +86,7 @@ public final class BuildStates {
     }
 
     private static Block lookupBlock(String key) {
-        Block direct = GameData.getBlockRegistry().getObject(key);
-        if (direct != null && (direct != Blocks.air || "minecraft:air".equals(key))) {
-            return direct;
-        }
-        return null;
+        return McRegistries.findBlock(key);
     }
 
     private static String stripProps(String s) {

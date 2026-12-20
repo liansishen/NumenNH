@@ -6,7 +6,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import net.minecraft.item.ItemStack;
+import net.minecraft.world.World;
 
+import com.dwinovo.numen.api.compat.BlockPos;
 import com.dwinovo.numen.api.compat.BlockState17;
 import com.dwinovo.numen.api.entity.BodyAction;
 import com.dwinovo.numen.api.entity.DigTime;
@@ -37,8 +39,19 @@ public final class ToolChoice {
         return picks.computeIfAbsent(state, chooser);
     }
 
+    public Pick best(World world, BlockPos pos, BlockState17 state) {
+        if (world == null || pos == null) {
+            return best(state);
+        }
+        return choose(world, pos, state);
+    }
+
     public Optional<BodyAction> take(BlockState17 state, Hotbar hotbar) {
         return hotbar.hold(best(state).slot());
+    }
+
+    public Optional<BodyAction> take(World world, BlockPos pos, BlockState17 state, Hotbar hotbar) {
+        return hotbar.hold(best(world, pos, state).slot());
     }
 
     public int ticks(BlockState17 state, boolean eyeInWater, boolean grounded) {
@@ -50,15 +63,24 @@ public final class ToolChoice {
     }
 
     private Pick choose(BlockState17 state) {
+        return choose(null, null, state);
+    }
+
+    private Pick choose(World world, BlockPos pos, BlockState17 state) {
+        boolean hasWorldPos = world != null && pos != null;
         int bestSlot = Pick.BARE_HAND;
         ItemStack best = null;
-        int bestTicks = DigTime.ticks(body.mining(), body.creative(), null, state, false, true);
+        int bestTicks = hasWorldPos
+            ? DigTime.ticks(world, pos, body.mining(), body.creative(), null, state, false, true)
+            : DigTime.ticks(body.mining(), body.creative(), null, state, false, true);
         for (int slot = 0; slot < inventory.size(); slot++) {
             ItemStack tool = inventory.get(slot);
             if (Stacks.isEmpty(tool)) {
                 continue;
             }
-            int ticks = DigTime.ticks(body.mining(), body.creative(), tool, state, false, true);
+            int ticks = hasWorldPos
+                ? DigTime.ticks(world, pos, body.mining(), body.creative(), tool, state, false, true)
+                : DigTime.ticks(body.mining(), body.creative(), tool, state, false, true);
             boolean bestDamageable = !Stacks.isEmpty(best) && best.isItemStackDamageable();
             if (ticks < bestTicks || (ticks == bestTicks && bestDamageable && !tool.isItemStackDamageable())) {
                 bestSlot = slot;

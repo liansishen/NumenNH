@@ -61,6 +61,9 @@ public class CompanionChatScreen extends GuiScreen {
     private final Reveal reveal = new Reveal();
     private final AskCards cards = new AskCards(ChatCards.EVENTS, () -> null, HostThemeColors::current);
     private ConsentCards.Card shownCard;
+    private final com.dwinovo.numen.api.client.ui.mc.Lwjgl3ifyIme.Session ime =
+        new com.dwinovo.numen.api.client.ui.mc.Lwjgl3ifyIme.Session();
+    private boolean ignoreTextInput;
 
     public CompanionChatScreen(Conversation conv) {
         this.conv = conv;
@@ -110,6 +113,7 @@ public class CompanionChatScreen extends GuiScreen {
     @Override
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
+        ime.begin();
         space = NumenSpace.now();
         vWidth = space.frame().virtualW();
         vHeight = space.frame().virtualH();
@@ -127,6 +131,7 @@ public class CompanionChatScreen extends GuiScreen {
     @Override
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
+        ime.end();
         super.onGuiClosed();
     }
 
@@ -254,9 +259,24 @@ public class CompanionChatScreen extends GuiScreen {
 
     @Override
     protected void keyTyped(char typedChar, int lwjglKey) {
+        if (lwjglKey == 0) {
+            if (ignoreTextInput) {
+                ignoreTextInput = false;
+                return;
+            }
+            if (typedChar >= 32 && typedChar != 127) {
+                if (!cards.charTyped(typedChar)) {
+                    inputBar.charTyped(typedChar);
+                }
+            }
+            return;
+        }
+        ignoreTextInput = false;
         int keyCode = LwjglKeyMap.canonicalFromLwjgl(lwjglKey);
         int mods = LwjglKeyMap.currentModifiers();
+        boolean cardWasTyping = cards.typing();
         if (cards.keyPressed(keyCode, mods, inputBar.text().isEmpty())) {
+            ignoreTextInput = !cardWasTyping;
             return;
         }
         if (inputBar.keyPressed(keyCode, mods)) {
@@ -270,7 +290,7 @@ public class CompanionChatScreen extends GuiScreen {
             closeScreen();
             return;
         }
-        if (!KeyCodes.ctrl(mods) && !KeyCodes.alt(mods) && typedChar >= 32 && typedChar != 127) {
+        if (!ime.isActive() && !KeyCodes.ctrl(mods) && !KeyCodes.alt(mods) && typedChar >= 32 && typedChar != 127) {
             if (cards.charTyped(typedChar)) {
                 return;
             }

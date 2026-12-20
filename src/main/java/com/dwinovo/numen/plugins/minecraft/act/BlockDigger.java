@@ -2,6 +2,8 @@ package com.dwinovo.numen.plugins.minecraft.act;
 
 import java.util.function.Consumer;
 
+import net.minecraft.world.WorldServer;
+
 import com.dwinovo.numen.api.compat.BlockPos;
 import com.dwinovo.numen.api.compat.BlockState17;
 import com.dwinovo.numen.api.compat.Vec3d;
@@ -41,8 +43,9 @@ public final class BlockDigger {
         this.player.controls().stop();
         this.player.look().at(Vec3d.atCenterOf(target));
         if (!target.equals(this.player.mouse().pressing())) {
+            WorldServer world = this.player.getServerForPlayer();
             new ToolChoice(Snapshots.of(this.player))
-                .take(BlockState17.of(this.player.getServerForPlayer(), target), this.player.hotbar())
+                .take(world, target, BlockState17.of(world, target), this.player.hotbar())
                 .ifPresent(told);
         }
         return switch (this.player.mouse().dig(target)) {

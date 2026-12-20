@@ -60,7 +60,7 @@ final class Work {
             current = edit;
             if (edit instanceof Edit.Dig dig) {
                 BlockState17 state = rig.world().getBlockState(dig.pos());
-                rig.act(new ToolChoice(rig.snapshot()).take(state, rig.hotbar).orElse(null));
+                rig.act(new ToolChoice(rig.snapshot()).take(rig.world().rawWorld(), dig.pos(), state, rig.hotbar).orElse(null));
             }
         }
         return switch (edit) {

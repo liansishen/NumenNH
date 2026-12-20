@@ -1,5 +1,7 @@
 package com.dwinovo.numen.api.compat;
 
+import java.lang.reflect.Field;
+
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.init.Blocks;
@@ -12,6 +14,9 @@ import net.minecraft.world.World;
 public record BlockState17(Block block, int meta) {
 
     public static final BlockState17 AIR = new BlockState17(Blocks.air, 0);
+
+    private static volatile Field blockHardnessField;
+    private static volatile boolean blockHardnessResolved;
 
     public BlockState17 {
         block = block == null ? Blocks.air : block;
@@ -69,7 +74,52 @@ public record BlockState17(Block block, int meta) {
     }
 
     public float hardness(World world, BlockPos pos) {
-        return this.block.getBlockHardness(world, pos.x(), pos.y(), pos.z());
+        return safeHardness(world, pos);
+    }
+
+    public float safeHardness(World world, BlockPos pos) {
+        if (world != null && pos != null) {
+            try {
+                return this.block.getBlockHardness(world, pos.x(), pos.y(), pos.z());
+            } catch (RuntimeException ignored) {}
+        }
+        return safeHardness();
+    }
+
+    public float safeHardness() {
+        try {
+            return this.block.getBlockHardness(null, 0, 0, 0);
+        } catch (RuntimeException ignored) {}
+        float raw = reflectBlockHardness(this.block);
+        if (!Float.isNaN(raw) && raw != 0.0F) {
+            return raw;
+        }
+        return this.block.getMaterial().isToolNotRequired() ? 0.0F : 3.0F;
+    }
+
+    private static float reflectBlockHardness(Block block) {
+        if (!blockHardnessResolved) {
+            Field found = null;
+            for (String name : new String[] { "blockHardness", "field_149782_v" }) {
+                try {
+                    Field f = Block.class.getDeclaredField(name);
+                    f.setAccessible(true);
+                    found = f;
+                    break;
+                } catch (NoSuchFieldException | SecurityException ignored) {}
+            }
+            blockHardnessField = found;
+            blockHardnessResolved = true;
+        }
+        Field field = blockHardnessField;
+        if (field == null || block == null) {
+            return Float.NaN;
+        }
+        try {
+            return field.getFloat(block);
+        } catch (IllegalAccessException | IllegalArgumentException ignored) {
+            return Float.NaN;
+        }
     }
 
     public float getDestroySpeed(World world, BlockPos pos) {
@@ -106,11 +156,7 @@ public record BlockState17(Block block, int meta) {
 
     public float getDestroySpeed(BlockGetter17 level, BlockPos pos) {
         World raw = level != null ? level.rawWorld() : null;
-        try {
-            return this.block.getBlockHardness(raw, pos.x(), pos.y(), pos.z());
-        } catch (RuntimeException ignored) {
-            return this.block.getBlockHardness(null, 0, 0, 0);
-        }
+        return safeHardness(raw, pos);
     }
 
     public String key() {
