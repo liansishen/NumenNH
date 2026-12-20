@@ -51,6 +51,7 @@ val clientScreenshotDir = providers.gradleProperty("numenClientScreenshotDir")
 tasks.withType<RunMinecraftTask>()
     .matching { it.name.startsWith("runServer") }
     .configureEach {
+        extraJvmArgs.add("-Xmx4G")
         if (pocAutocheck.get()) {
             extraJvmArgs.add("-Dnumen.poc.autocheck=true")
         }
@@ -59,6 +60,7 @@ tasks.withType<RunMinecraftTask>()
 tasks.withType<RunMinecraftTask>()
     .matching { it.name.startsWith("runClient") }
     .configureEach {
+        extraJvmArgs.add("-Xmx4G")
         if (clientAutocheck.get()) {
             extraJvmArgs.add("-Dnumen.client.autocheck=true")
         }

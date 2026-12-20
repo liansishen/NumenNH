@@ -33,8 +33,8 @@ public final class ClientPocRunner {
     private static final String WORLD_FOLDER = "numen_client_poc";
     private static final String WORLD_NAME = "Numen Client PoC";
 
-    private static final long MENU_TIMEOUT_MS = 90_000L;
-    private static final long ENTER_TIMEOUT_MS = 120_000L;
+    private static final long MENU_TIMEOUT_MS = 240_000L;
+    private static final long ENTER_TIMEOUT_MS = 180_000L;
     private static final long SHOT_TIMEOUT_MS = 10_000L;
     private static final int MAX_SETTLE_TICKS = 160;
     private static final int MIN_SETTLE_TICKS = 40;
