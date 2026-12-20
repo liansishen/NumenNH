@@ -1,6 +1,7 @@
 package com.dwinovo.numen.poc;
 
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
@@ -615,6 +616,7 @@ public final class NumenPocRunner {
 
     static void checkSqliteAndRecords(WorldServer world) throws Exception {
         Path pocDir = world.getSaveHandler().getWorldDirectory().toPath().resolve("numen-poc");
+        Files.createDirectories(pocDir);
         Path dbFile = pocDir.resolve("poc.db");
         Path nativeDir = pocDir.resolve("natives");
         SqliteBackend backend = new SqliteBackend(dbFile, nativeDir);

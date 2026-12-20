@@ -17,6 +17,8 @@ import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.biome.BiomeGenBase;
+import net.minecraft.world.biome.WorldChunkManager;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
@@ -84,6 +86,7 @@ public final class SceneReader {
         List<Integer> biomes = new ArrayList<>();
         Map<Integer, Integer> biomeIndex = new HashMap<>();
         List<Scene.BlockEntry> blockEntities = new ArrayList<>();
+        WorldChunkManager chunkManager = level.getWorldChunkManager();
         boolean partlyUnloaded = false;
 
         for (int chunkX = box.minX() >> 4; chunkX <= box.maxX() >> 4; chunkX++) {
@@ -126,12 +129,12 @@ public final class SceneReader {
                     }
                 }
 
-                byte[] biomeArray = chunk.getBiomeArray();
                 for (int z = z0; z <= z1; z++) {
                     int localZ = z & 15;
                     for (int x = x0; x <= x1; x++) {
                         int localX = x & 15;
-                        int biomeId = biomeArray[(localZ << 4) | localX] & 0xFF;
+                        BiomeGenBase biome = chunk.getBiomeGenForWorldCoords(localX, localZ, chunkManager);
+                        int biomeId = biome != null ? biome.biomeID : 0;
                         int index = biomeIndex.computeIfAbsent(biomeId, key -> {
                             int next = biomes.size();
                             biomes.add(key);
