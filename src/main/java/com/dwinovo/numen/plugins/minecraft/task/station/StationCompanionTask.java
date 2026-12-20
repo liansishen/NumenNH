@@ -162,7 +162,8 @@ public final class StationCompanionTask<V> extends AbstractCompanionTask<Station
     private TaskState move(Move step) {
         if (mover == null) {
             mover = new GuiItemsCompanionTask(player, new GuiItemsTaskRecord(r.source,
-                    player.getServerForPlayer().getTotalWorldTime() + MOVE_TICKS, step.which(), step.count(), step.put(), step.slots()));
+                    player.getServerForPlayer().getTotalWorldTime() + MOVE_TICKS, step.which(), step.count(), step.put(), step.slots(),
+                    step.byInventoryIndex()));
         }
         GuiItemsCompanionTask moving = mover;
         TaskResult moved = runChild(moving);

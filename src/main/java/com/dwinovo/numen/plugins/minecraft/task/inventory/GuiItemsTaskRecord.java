@@ -4,6 +4,8 @@ import com.dwinovo.numen.api.entity.Stacks;
 import com.dwinovo.numen.api.sdk.ServerCall;
 import com.dwinovo.numen.api.task.TaskRecord;
 
+import net.minecraft.inventory.Slot;
+
 import com.dwinovo.numen.api.compat.McRegistries;
 
 /**
@@ -20,11 +22,18 @@ public final class GuiItemsTaskRecord extends TaskRecord<Integer> {
     public final Integer count;
     /** 从她的背包放进界面那一侧;false 是从界面那一侧拿进她的背包。 */
     public final boolean put;
-    /** 界面那一侧只动这几格(界面的格子编号);null 是那一侧的每一格,放进哪一格由界面自己分。 */
+    /** 界面那一侧只动这几格;null 是那一侧的每一格,放进哪一格由界面自己分。 */
     private final int[] slots;
+    /** {@code slots} 是否按底层 IInventory/IItemHandler 索引匹配（true），还是按 Container.slotNumber 匹配（false）。 */
+    public final boolean byInventoryIndex;
 
     public GuiItemsTaskRecord(ServerCall source, long deadlineGameTime, Stacks.Which which, Integer count, boolean put,
                               int[] slots) {
+        this(source, deadlineGameTime, which, count, put, slots, false);
+    }
+
+    public GuiItemsTaskRecord(ServerCall source, long deadlineGameTime, Stacks.Which which, Integer count, boolean put,
+                              int[] slots, boolean byInventoryIndex) {
         super(source, deadlineGameTime);
         if (which == null && put) {
             throw new IllegalArgumentException("putting needs an item");
@@ -33,6 +42,7 @@ public final class GuiItemsTaskRecord extends TaskRecord<Integer> {
         this.count = count;
         this.put = put;
         this.slots = slots == null ? null : slots.clone();
+        this.byInventoryIndex = byInventoryIndex;
     }
 
     /** 界面那一侧的这一格归不归这次搬。 */
@@ -46,6 +56,14 @@ public final class GuiItemsTaskRecord extends TaskRecord<Integer> {
             }
         }
         return false;
+    }
+
+    /** 按本任务配置的索引模式检查 {@link Slot} 是否在目标集合内。 */
+    public boolean coversSlot(Slot slot) {
+        if (slots == null) {
+            return true;
+        }
+        return covers(byInventoryIndex ? slot.getSlotIndex() : slot.slotNumber);
     }
 
     /** 界面那一侧限了格:放进去时落在哪一格由这次调用定,不交给界面分。 */

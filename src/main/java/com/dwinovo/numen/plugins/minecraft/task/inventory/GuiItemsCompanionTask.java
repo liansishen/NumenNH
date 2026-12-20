@@ -4,6 +4,7 @@ import com.dwinovo.numen.plugins.minecraft.FailureType;
 import com.dwinovo.numen.plugins.minecraft.PlayerInv;
 import com.dwinovo.numen.plugins.minecraft.task.base.AbstractCompanionTask;
 import com.dwinovo.numen.plugins.minecraft.tools.ContainerOps;
+import com.dwinovo.numen.plugins.minecraft.tools.ContainerSlots;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 import com.dwinovo.numen.api.entity.Stacks;
 import com.dwinovo.numen.api.task.TaskState;
@@ -57,8 +58,9 @@ public final class GuiItemsCompanionTask extends AbstractCompanionTask<GuiItemsT
             return finish();
         }
         ContainerOps.Move move;
-        // 界面那一侧限了格的放:落在哪一格由这次调用定,不走"整叠挪到另一边"(那是界面自己分)
-        if (from.getStack().stackSize <= left && !(r.put && r.slotted())) {
+        // 界面那一侧限了格的放，或 ModularUI 容器的放（防止 Shift-click 误填入幽灵槽）：明确选非幽灵目标槽投放
+        boolean forceTargeted = r.put && (r.slotted() || ContainerSlots.isModularContainer(menu));
+        if (from.getStack().stackSize <= left && !forceTargeted) {
             move = new ContainerOps.Move(from.slotNumber, null, null);
         } else {
             Slot to = target(menu, from.getStack());
@@ -120,28 +122,57 @@ public final class GuiItemsCompanionTask extends AbstractCompanionTask<GuiItemsT
     private boolean wanted(Slot slot) {
         ItemStack stack = slot.getStack();
         boolean kind = r.which == null ? !Stacks.isEmpty(stack) : r.which.matches(stack);
-        return kind && (r.put || r.covers(slot.slotNumber));
+        if (!kind) {
+            return false;
+        }
+        return r.put || (r.coversSlot(slot) && slot.canTakeStack(player));
     }
 
-    /** 另一侧能放下一部分的一格:空的,或同样东西还没满;放进界面时还得是限定的那几格。没有是 null。 */
+    /** 另一侧能放下一部分的一格:空的,或同样东西还没满;未显式限槽的投放遵循 MUI 优先级,显式限槽时可投 special/charger。 */
     @SuppressWarnings("unchecked")
     private Slot target(Container menu, ItemStack stack) {
+        if (r.put && !r.slotted()) {
+            for (Slot slot : ContainerSlots.preferredMachineInputSlots(menu, player)) {
+                if (slot instanceof SlotCrafting || !slot.isItemValid(stack)) {
+                    continue;
+                }
+                if (hasRoom(slot, stack)) {
+                    return slot;
+                }
+            }
+            return null;
+        }
         for (Slot slot : (java.util.List<Slot>) menu.inventorySlots) {
-            if (sourceSide(slot) || slot instanceof SlotCrafting || !slot.isItemValid(stack)
-                    || (r.put && !r.covers(slot.slotNumber))) {
+            boolean isPlayer = ContainerSlots.isPlayerSlot(slot, player);
+            if (isPlayer == r.put) {
                 continue;
             }
-            ItemStack there = slot.getStack();
-            if (Stacks.isEmpty(there) || Stacks.sameKind(there, stack)
-                    && there.stackSize < Math.min(slot.getSlotStackLimit(), stack.getMaxStackSize())) {
+            if (r.put && (!ContainerSlots.isInteractiveMachineSlot(slot) || !ContainerSlots.canInsert(slot))) {
+                continue;
+            }
+            if (slot instanceof SlotCrafting || !slot.isItemValid(stack)
+                    || (r.put && !r.coversSlot(slot))) {
+                continue;
+            }
+            if (hasRoom(slot, stack)) {
                 return slot;
             }
         }
         return null;
     }
 
+    private static boolean hasRoom(Slot slot, ItemStack stack) {
+        ItemStack there = slot.getStack();
+        return Stacks.isEmpty(there) || Stacks.sameKind(there, stack)
+                && there.stackSize < Math.min(slot.getSlotStackLimit(), stack.getMaxStackSize());
+    }
+
     private boolean sourceSide(Slot slot) {
-        return (slot.inventory == player.inventory) == r.put;
+        boolean isPlayer = ContainerSlots.isPlayerSlot(slot, player);
+        if (!isPlayer && !ContainerSlots.isInteractiveMachineSlot(slot)) {
+            return false;
+        }
+        return isPlayer == r.put;
     }
 
     private String itemName() {

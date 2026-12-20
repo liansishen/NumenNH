@@ -75,14 +75,22 @@ public final class StationTaskRecord<V> extends TaskRecord<V> {
      * @param moved    搬完之后搬了什么,由这件活填
      */
     public record Move(boolean put, Stacks.Which which, Integer count, int[] slots, String role, boolean optional,
-                       Moved moved) implements Step {
+                       Moved moved, boolean byInventoryIndex) implements Step {
 
         public static Move put(Stacks.Which which, Integer count, int[] slots, String role) {
-            return new Move(true, which, count, slots, role, false, new Moved());
+            return new Move(true, which, count, slots, role, false, new Moved(), false);
+        }
+
+        public static Move putSlots(Stacks.Which which, Integer count, int[] invSlots, String role) {
+            return new Move(true, which, count, invSlots, role, false, new Moved(), true);
         }
 
         public static Move take(Item item, Integer count, int[] slots, String role, boolean optional) {
-            return new Move(false, item == null ? null : Stacks.Which.of(item), count, slots, role, optional, new Moved());
+            return new Move(false, item == null ? null : Stacks.Which.of(item), count, slots, role, optional, new Moved(), false);
+        }
+
+        public static Move takeSlots(Stacks.Which which, Integer count, int[] invSlots, String role, boolean optional) {
+            return new Move(false, which, count, invSlots, role, optional, new Moved(), true);
         }
     }
 

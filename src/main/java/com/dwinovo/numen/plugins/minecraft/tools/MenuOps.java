@@ -2,6 +2,7 @@ package com.dwinovo.numen.plugins.minecraft.tools;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.Container;
+import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 
 import com.dwinovo.numen.api.entity.Stacks;
@@ -20,8 +21,14 @@ public final class MenuOps {
             return;
         }
         int drops = Math.min(count, held.stackSize);
-        for (int i = 0; i < drops; i++) {
-            menu.slotClick(to, 1, 0, who);
+        Slot dst = to >= 0 && to < menu.inventorySlots.size() ? menu.getSlot(to) : null;
+        if (dst != null && drops >= held.stackSize
+            && (Stacks.isEmpty(dst.getStack()) || Stacks.sameKind(dst.getStack(), held))) {
+            menu.slotClick(to, 0, 0, who);
+        } else {
+            for (int i = 0; i < drops; i++) {
+                menu.slotClick(to, 1, 0, who);
+            }
         }
         if (!Stacks.isEmpty(who.inventory.getItemStack())) {
             menu.slotClick(from, 0, 0, who);
