@@ -1,0 +1,62 @@
+---
+name: cropsnh-breeding
+description: CropsNH 2.1.x 作物杂交培育、植物透镜扫描分析、防踩踏田地规划、杂草/生病处置与高属性（G/Ga/R）提纯标准工作流。
+---
+
+# CropsNH 作物杂交培育指南
+
+本技能适用于已安装 **CropsNH (`cropsnh`)** 联动的 GTNH 1.7.10 / 2.9.x 环境。当主人给出目标作物（或目标 `G/Ga/R` 属性）与基础材料后，按以下流程推进。
+
+## 核心规则（严守生存机制）
+
+- **绝不透视未分析种袋与作物**：未分析的 `cropsnh:genericSeed` 与架上未分析新苗不会显示品种、Tier、三维属性（Growth / Gain / Resistance）、精确进度与生长缺口；必须携带 **`cropsnh:plantLens`** 调用 `cropsnh.scan_lens(pos)` 扫描分析。
+- **背包未分析种袋分析法**：`cropsnh.plant(pos, {crop = ...})` 会跳过未分析通用种袋，不会侧信道猜品种。要鉴定背包里的未分析种袋，先用 `cropsnh.plant(pos, {unanalyzed = true})`（或 `{slot = ...}`）种到空单架上，再调用 `cropsnh.scan_lens(pos)`。
+- **必备工具与耗材**：
+  - 铺单架/双杂交架：`cropsnh:cropSticks`（单架 1 个，双杂交架 2 个，空单架升级双架 1 个）
+  - 分析作物：`cropsnh:plantLens`（不耗耐久）
+  - 除草与高效采种：`cropsnh:reinforcedSpade`（强化铲，优先，按 `Resistance` 多产种子）或 `cropsnh:spade`
+  - 防杂草：`cropsnh:weedEX`（消耗耐久）
+  - 治病：`cropsnh:plantCure`（消耗耐久并顺带补 25 肥）
+  - 肥料：`cropsnh:fertilizer`（+100）、林业复合/生物肥或骨粉（最大仅填到 30）
+
+## 常用函数速查
+
+| 函数 | 用途 |
+| :--- | :--- |
+| `cropsnh.search_crops(query, [{limit, tier}])` | 按 ID、名称、替代种子或产物搜索公开作物品种 |
+| `cropsnh.crop_info(query)` | 查询单个品种的土壤、副土壤（`y-2`）、光照、喜好群系、替代种子、掉落表及单步直接杂交配方/突变池（无杂交树算法） |
+| `cropsnh.scan([{radius, filter}])` | 扫描已加载区块内的作物架汇总计数与状态列表（`filter`: `all`、`unanalyzed`、`weeds`、`mature`、`sick`、`empty`、`cross`、`crop`） |
+| `cropsnh.inspect(pos)` | 查看单格作物架状态（未分析时自动脱敏，仅返回 `needs_lens = true` 等可见信息） |
+| `cropsnh.place_sticks(pos, [{cross}])` | 在合法土壤上方铺单架，或用 `{cross = true}` 铺/升级双杂交架 |
+| `cropsnh.plant(pos, [{item, crop, slot, unanalyzed, prefer}])` | 在空单架种植种子（按 `crop` 筛选只匹配已分析或替代种子；`prefer`: `best`/`worst`/`any`） |
+| `cropsnh.scan_lens(pos)` | 手持 `cropsnh:plantLens` 扫描作物架并分析，返回透镜提示文本与完整属性 |
+| `cropsnh.harvest(pos, [{use_spade}])` | 收获成熟作物（默认优先用强化铲/铲子采种；无铲自动切空手避免误触发） |
+| `cropsnh.weed(pos)` | 手持铲子清除杂草，保留作物架 |
+| `cropsnh.uproot(pos, [{use_spade}])` | 安全左键拔除作物或降级双杂交架，保留单作物架方块 |
+| `cropsnh.apply(pos, kind, [{item, times}])` | 施用 `fertilizer`、`weed_ex` 或 `cure`（`times` 1～10，真实消耗物品/耐久） |
+
+## 给定目标与材料后的标准培育流程
+
+1. **图鉴与条件核对**：
+   - 先调用 `cropsnh.search_crops` 与 `cropsnh.crop_info` 确认目标作物及亲本的土壤（`soils`）、副土壤（`sub_soils`，位于 `y-2`）、生长需求（`growth_requirements`）、喜好群系与替代种子（如小麦种子、胡萝卜可直接种）。
+   - 查看 `direct_mutations_to` 确认该步杂交是否标有 `machine_only = true`（仅限 Crop Breeder 机器合成，架上无法杂交）。
+   - 不做多步杂交树反推，按主人提供的亲本材料或单步 NEI 配方逐级推进。
+2. **田地规划与防踩踏**：
+   - 推荐棋盘式布局：水源居中，周围湿润耕地按“亲本—双杂交架—亲本”交替布置，外围保留石块/台阶走道。
+   - **严禁在作物架上奔跑或从高处跳落**（会踩踏破坏作物架并把耕地踩回泥土）；若目标作物需要副土壤，先在 `y-2` 预埋对应方块。
+3. **铺架、种亲本与施肥防护**：
+   - 调用 `cropsnh.place_sticks` 铺设亲本单架并用 `cropsnh.plant` 种下亲本。
+   - 对 **Tier 5 及以上**作物及参与杂交的亲本，按需调用 `cropsnh.apply(p, "fertilizer", {times = 1})` 补充营养（缺营养会生病；亲本维持高肥可提高杂交属性正变异期望）。
+   - 在相邻亲本中间调用 `cropsnh.place_sticks(crossPos, {cross = true})` 铺设双杂交架，并喷洒 `cropsnh.apply(crossPos, "weed_ex", {times = 2})` 防止空架长出杂草。
+4. **巡田监控循环**：
+   - 定期调用 `cropsnh.scan({radius = 12})` 检查汇总计数：
+     - `weed_count > 0`：立即对 `filter = "weeds"` 格调用 `cropsnh.weed(pos)` 除草（防止蔓延和传染病害）。
+     - `sick_count > 0`：立即对 `filter = "sick"` 格调用 `cropsnh.apply(pos, "cure")` 治病并补肥。
+     - `unanalyzed_count > 0`：对每个 `needs_lens == true` 的新苗立即调用 `cropsnh.scan_lens(pos)` 鉴定品种与 `G/Ga/R`。
+5. **筛选、扩繁与保种**：
+   - **命中目标品种或属性更高的新苗**：保留并继续施肥培育；成熟后用 `cropsnh.harvest(pos)`（默认用强化铲多产种子）收获并拾取已分析种袋。
+   - **杂出无用或低属性新苗**：确认不会误拔唯一亲本后，调用 `cropsnh.uproot(pos)` 拔除（保留单架），再 `cropsnh.place_sticks(pos, {cross = true})` 升回双架并按需补喷 `weed_ex` 继续杂交。
+6. **提纯与杂草安全**：
+   - 提纯高属性时，用两株以上已分析高属性亲本交叉培育，逐步用更高 `G+Ga+R` 的后代替换旧亲本。
+   - 注意品种的 `starts_spreading_weeds_at` 阈值：一般 `Growth` 过高（例如超过 23）会主动向相邻格子扩散杂草，建议将 `Growth` 控制在安全范围以内（或持续维持 `weed_ex` 与高 `Resistance`）。
+   - 若某格作物长时间未成长，查看 `cropsnh.inspect(pos)` 的 `failed_requirements`、`water`、`fertilizer`、`light_level`、`can_see_sky` 与 `soil_block` / `sub_soil_block` 逐项排查。

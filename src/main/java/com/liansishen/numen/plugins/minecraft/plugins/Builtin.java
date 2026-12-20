@@ -21,6 +21,7 @@ public final class Builtin {
         gate.openClientMod("NotEnoughItems", "nei", content -> () -> NeiOnForge.install(content));
         gate.open("gregtech", "gregtech", content -> () -> GregTechOnForge.install(content));
         gate.open("TConstruct", "tconstruct", content -> () -> TConstructOnForge.install(content));
+        gate.open("cropsnh", "cropsnh", content -> () -> CropsNHOnForge.install(content));
     }
 
     private static final class NeiOnForge {
@@ -41,6 +42,13 @@ public final class Builtin {
 
         static void install(Path content) {
             com.liansishen.numen.plugins.tconstruct.NumenTConstruct.install(content);
+        }
+    }
+
+    private static final class CropsNHOnForge {
+
+        static void install(Path content) {
+            com.liansishen.numen.plugins.cropsnh.NumenCropsNH.install(content);
         }
     }
 }

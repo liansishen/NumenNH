@@ -56,6 +56,7 @@ public final class ClientPocRunner {
         SETTLE_NUMEN_UI,
         WAIT_UI_SHOT,
         VERIFY_NEI,
+        VERIFY_CROPSNH,
         LEAVING_WORLD,
         SHUTDOWN_WAIT,
         STAY_IN_WORLD,
@@ -213,6 +214,7 @@ public final class ClientPocRunner {
                     }
                 }
                 case VERIFY_NEI -> stepVerifyNei();
+                case VERIFY_CROPSNH -> stepVerifyCropsNH(mc);
                 case LEAVING_WORLD -> stepLeavingWorld(mc);
                 case SHUTDOWN_WAIT -> stepShutdownWait(mc);
                 case STAY_IN_WORLD -> stepStayInWorld(mc);
@@ -251,7 +253,7 @@ public final class ClientPocRunner {
     }
 
     private void stepEnteringWorld(Minecraft mc) {
-        if (mc.currentScreen instanceof GuiIngameMenu) {
+        if (mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame()) {
             mc.displayGuiScreen(null);
         }
         if (mc.theWorld != null
@@ -301,7 +303,7 @@ public final class ClientPocRunner {
         if (mc.theWorld == null || mc.thePlayer == null) {
             throw new AssertionError("World or player became null while settling in world");
         }
-        if (mc.currentScreen instanceof GuiIngameMenu) {
+        if (mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame()) {
             mc.displayGuiScreen(null);
         }
         this.inWorldTicks++;
@@ -377,7 +379,9 @@ public final class ClientPocRunner {
             this.pendingShot = "numen_workspace.png";
             this.nextAfterShot = (!this.stayInWorld && Loader.isModLoaded("NotEnoughItems"))
                 ? State.VERIFY_NEI
-                : State.LEAVING_WORLD;
+                : ((!this.stayInWorld && Loader.isModLoaded("cropsnh"))
+                    ? State.VERIFY_CROPSNH
+                    : State.LEAVING_WORLD);
             transition(State.WAIT_UI_SHOT);
             return;
         }
@@ -391,11 +395,28 @@ public final class ClientPocRunner {
     private void stepVerifyNei() {
         if (NeiCheckBridge.isReady()) {
             NeiCheckBridge.verify();
-            transition(State.LEAVING_WORLD);
+            if (!this.stayInWorld && Loader.isModLoaded("cropsnh")) {
+                CropsNHCheckBridge.reset();
+                transition(State.VERIFY_CROPSNH);
+            } else {
+                transition(State.LEAVING_WORLD);
+            }
             return;
         }
         if (elapsedMs() > NEI_TIMEOUT_MS) {
             throw new AssertionError("Timed out waiting for NEI ItemList and handlers after " + NEI_TIMEOUT_MS + "ms");
+        }
+    }
+
+    private void stepVerifyCropsNH(Minecraft mc) {
+        if (mc.gameSettings != null) {
+            mc.gameSettings.pauseOnLostFocus = false;
+        }
+        if (mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame()) {
+            mc.displayGuiScreen(null);
+        }
+        if (CropsNHCheckBridge.step()) {
+            transition(State.LEAVING_WORLD);
         }
     }
 
@@ -407,6 +428,17 @@ public final class ClientPocRunner {
 
         static void verify() {
             com.liansishen.numen.plugins.nei.NeiSelfCheck.verify();
+        }
+    }
+
+    private static final class CropsNHCheckBridge {
+
+        static void reset() {
+            com.liansishen.numen.plugins.cropsnh.CropsNHSelfCheck.reset();
+        }
+
+        static boolean step() {
+            return com.liansishen.numen.plugins.cropsnh.CropsNHSelfCheck.step();
         }
     }
 

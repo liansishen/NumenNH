@@ -27,6 +27,7 @@
 | `nei` | `NotEnoughItems` | 客户端（按需启用） | 已适配 | `nei.recipes`、`nei.uses`、`nei.info`、`nei.search` 四个查询函数 |
 | `gregtech` | `gregtech` | 双端（按需启用） | 已适配 | GT 机器/多方块/蒸汽/矿石状态与扫描、ModularUI 1/2 容器槽位兼容、GT 工具耐久/电量/流体、一键取产物与虚拟编程电路 |
 | `tconstruct` | `TConstruct` | 双端（按需启用） | 已适配 | 匠魂工具真实耐久（`InfiTool`）/损毁/无耐久/强化详情与冶炼炉/铸造状态 |
+| `cropsnh` | `cropsnh` | 双端（按需启用） | 已适配 | CropsNH 作物架与种袋严格脱敏感知、植物透镜扫描、单步图鉴、铺架/种植/收获/除草/拔除/施肥除草剂治病 |
 
 ### `minecraft`（内置核心内容插件）
 
@@ -66,6 +67,13 @@
 - **物品与方块描述**：工具附加 `tinker_*` 摘要字段（强化 X 无耐久、采掘等级、挖掘速度、剩余强化槽、弹药与 Flux RF 电量）；冶炼炉控制器与铸造台/盆暴露 `smeltery_*` / `casting_*` 状态。
 - **提供接口**：`tconstruct.inspect_tool`（返回真实耐久、部件材质、强化词条与完整属性）。
 
+### `cropsnh`（CropsNH 联动插件）
+
+- 通过 `Gate#open("cropsnh", "cropsnh", ...)` 注册，未安装 CropsNH 时零类加载跳过。
+- **严格未分析保护**：未分析的 `cropsnh:genericSeed` 与架上作物绝不暴露品种 ID/名称、Tier、三维属性（`G/Ga/R`）、精确进度或失败条件；`cropsnh.plant(..., {crop = ...})` 严格跳过未分析种袋避免侧信道泄密；分析作物必须持有 `cropsnh:plantLens` 并调用 `cropsnh.scan_lens`。
+- **真实工具与耗材**：除草必须手持铲子（`cropsnh:reinforcedSpade` / `cropsnh:spade`）；施肥、除草剂（`cropsnh:weedEX`）、治病（`cropsnh:plantCure`）真实消耗对应物品与耐久；接近作物架时自动关闭奔跑防止踩踏；`uproot` 安全左键拔除并保留单作物架。
+- **提供接口**：`cropsnh.inspect`、`cropsnh.scan`、`cropsnh.crop_info`（单步公开图鉴，不含杂交树）、`cropsnh.search_crops`、`cropsnh.place_sticks`、`cropsnh.plant`、`cropsnh.scan_lens`、`cropsnh.harvest`、`cropsnh.weed`、`cropsnh.uproot`、`cropsnh.apply`。
+
 ## 内置技能（`skills/`）
 
 所有内置与联动插件技能统一存放在项目根目录 [`skills/`](skills/README.md) 中，全部面向 **Minecraft 1.7.10 / GTNH 2.9.x** 撰写为简体中文。构建时由 `build.gradle.kts` 的 `processResources` 自动打包进 JAR 对应路径，随插件启用同步到客户端库目录 `config/numennh/client/library/skills/<命名空间>/`。
@@ -87,6 +95,7 @@
 | `gt5u-automation` | `gregtech` | 安装 GT5u | GT5u 机器状态/槽位/流体/虚拟电路、九宫格真工具交互、矿脉/机器扫描与防爆安全 | `skills/gregtech/gt5u-automation/` |
 | `tconstruct-guide` | `tconstruct` | 安装匠魂 | `InfiTool` 真实耐久、`tconstruct.inspect_tool`、早期工匠过渡与冶炼炉/铸造状态 | `skills/tconstruct/tconstruct-guide/` |
 | `nei-recipes` | `nei` | 客户端安装 NEI | `nei.search` / `recipes` / `uses` / `info` 配方核实标准工作流 | `skills/nei/nei-recipes/` |
+| `cropsnh-breeding` | `cropsnh` | 安装 CropsNH | 作物架杂交培育、透镜扫描、防踩踏田地规划、杂草/病害处置与属性提纯 | `skills/cropsnh/cropsnh-breeding/` |
 
 ## 使用方法
 
