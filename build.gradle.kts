@@ -46,6 +46,9 @@ tasks.named<ProcessResources>("processResources") {
     from(file("skills/cropsnh")) {
         into("plugins/cropsnh/numen/skills/cropsnh")
     }
+    from(file("skills/forestry")) {
+        into("plugins/forestry/numen/skills/forestry")
+    }
 }
 
 tasks.named<Jar>("jar") {

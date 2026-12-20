@@ -57,6 +57,7 @@ public final class ClientPocRunner {
         WAIT_UI_SHOT,
         VERIFY_NEI,
         VERIFY_CROPSNH,
+        VERIFY_FORESTRY,
         LEAVING_WORLD,
         SHUTDOWN_WAIT,
         STAY_IN_WORLD,
@@ -215,6 +216,7 @@ public final class ClientPocRunner {
                 }
                 case VERIFY_NEI -> stepVerifyNei();
                 case VERIFY_CROPSNH -> stepVerifyCropsNH(mc);
+                case VERIFY_FORESTRY -> stepVerifyForestry(mc);
                 case LEAVING_WORLD -> stepLeavingWorld(mc);
                 case SHUTDOWN_WAIT -> stepShutdownWait(mc);
                 case STAY_IN_WORLD -> stepStayInWorld(mc);
@@ -379,9 +381,7 @@ public final class ClientPocRunner {
             this.pendingShot = "numen_workspace.png";
             this.nextAfterShot = (!this.stayInWorld && Loader.isModLoaded("NotEnoughItems"))
                 ? State.VERIFY_NEI
-                : ((!this.stayInWorld && Loader.isModLoaded("cropsnh"))
-                    ? State.VERIFY_CROPSNH
-                    : State.LEAVING_WORLD);
+                : nextCheckAfter(State.VERIFY_NEI);
             transition(State.WAIT_UI_SHOT);
             return;
         }
@@ -392,15 +392,25 @@ public final class ClientPocRunner {
         }
     }
 
+    private State nextCheckAfter(State current) {
+        if (this.stayInWorld) {
+            return State.LEAVING_WORLD;
+        }
+        if (current == State.VERIFY_NEI && Loader.isModLoaded("cropsnh")) {
+            CropsNHCheckBridge.reset();
+            return State.VERIFY_CROPSNH;
+        }
+        if ((current == State.VERIFY_NEI || current == State.VERIFY_CROPSNH) && Loader.isModLoaded("Forestry")) {
+            ForestryCheckBridge.reset();
+            return State.VERIFY_FORESTRY;
+        }
+        return State.LEAVING_WORLD;
+    }
+
     private void stepVerifyNei() {
         if (NeiCheckBridge.isReady()) {
             NeiCheckBridge.verify();
-            if (!this.stayInWorld && Loader.isModLoaded("cropsnh")) {
-                CropsNHCheckBridge.reset();
-                transition(State.VERIFY_CROPSNH);
-            } else {
-                transition(State.LEAVING_WORLD);
-            }
+            transition(nextCheckAfter(State.VERIFY_NEI));
             return;
         }
         if (elapsedMs() > NEI_TIMEOUT_MS) {
@@ -416,6 +426,18 @@ public final class ClientPocRunner {
             mc.displayGuiScreen(null);
         }
         if (CropsNHCheckBridge.step()) {
+            transition(nextCheckAfter(State.VERIFY_CROPSNH));
+        }
+    }
+
+    private void stepVerifyForestry(Minecraft mc) {
+        if (mc.gameSettings != null) {
+            mc.gameSettings.pauseOnLostFocus = false;
+        }
+        if (mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame()) {
+            mc.displayGuiScreen(null);
+        }
+        if (ForestryCheckBridge.step()) {
             transition(State.LEAVING_WORLD);
         }
     }
@@ -439,6 +461,17 @@ public final class ClientPocRunner {
 
         static boolean step() {
             return com.liansishen.numen.plugins.cropsnh.CropsNHSelfCheck.step();
+        }
+    }
+
+    private static final class ForestryCheckBridge {
+
+        static void reset() {
+            com.liansishen.numen.plugins.forestry.ForestrySelfCheck.reset();
+        }
+
+        static boolean step() {
+            return com.liansishen.numen.plugins.forestry.ForestrySelfCheck.step();
         }
     }
 

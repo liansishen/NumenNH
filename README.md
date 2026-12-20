@@ -28,6 +28,7 @@
 | `gregtech` | `gregtech` | 双端（按需启用） | 已适配 | GT 机器/多方块/蒸汽/矿石状态与扫描、ModularUI 1/2 容器槽位兼容、GT 工具耐久/电量/流体、一键取产物与虚拟编程电路 |
 | `tconstruct` | `TConstruct` | 双端（按需启用） | 已适配 | 匠魂工具真实耐久（`InfiTool`）/损毁/无耐久/强化详情与冶炼炉/铸造状态 |
 | `cropsnh` | `cropsnh` | 双端（按需启用） | 已适配 | CropsNH 作物架与种袋严格脱敏感知、植物透镜扫描、单步图鉴、铺架/种植/收获/除草/拔除/施肥除草剂治病 |
+| `forestry` | `Forestry` | 双端（按需启用） | 已适配 | Forestry 蜂房/蜂箱/大型蜂巢感知、未分析蜜蜂严格脱敏、便携分析仪真耗材鉴定、单步蜂种图鉴、放蜂/放框架/收产物 |
 
 ### `minecraft`（内置核心内容插件）
 
@@ -74,6 +75,13 @@
 - **真实工具与耗材**：除草必须手持铲子（`cropsnh:reinforcedSpade` / `cropsnh:spade`）；施肥、除草剂（`cropsnh:weedEX`）、治病（`cropsnh:plantCure`）真实消耗对应物品与耐久；接近作物架时自动关闭奔跑防止踩踏；`uproot` 安全左键拔除并保留单作物架。
 - **提供接口**：`cropsnh.inspect`、`cropsnh.scan`、`cropsnh.crop_info`（单步公开图鉴，不含杂交树）、`cropsnh.search_crops`、`cropsnh.place_sticks`、`cropsnh.plant`、`cropsnh.scan_lens`、`cropsnh.harvest`、`cropsnh.weed`、`cropsnh.uproot`、`cropsnh.apply`。
 
+### `forestry`（ForestryMC 养蜂联动插件）
+
+- 通过 `Gate#open("Forestry", "forestry", ...)` 注册，未安装 Forestry 时零类加载跳过；核心操作面向 `IBeeRoot` / `IBeeHousing` / `IHiveFrame` 接口，兼容扩展蜂种模组。
+- **严格未分析保护**：未分析蜜蜂仅暴露蜂类、主显性物种、`Pristine`/`Ignoble` 与蜂王剩余寿命条，绝不暴露隐性物种、纯种、世代、显隐性染色体或蜂王配偶；`forestry.put_bee` 在筛选隐性基因或纯种时跳过全部未分析蜜蜂防止侧信道泄密。
+- **真实工具与耗材**：`forestry.analyze_bee` 必须携带 `Forestry:beealyzer` 并真实消耗 1 滴 `Forestry:honeyDrop` 或 `Forestry:honeydew`（堆叠雄蜂自动拆单只鉴定）。
+- **提供接口**：`forestry.inspect_housing`、`forestry.scan_housings`、`forestry.species_info`（单步公开突变，不含杂交树）、`forestry.search_species`、`forestry.list_bees`、`forestry.inspect_bee`、`forestry.analyze_bee`、`forestry.put_bee`、`forestry.put_frame`、`forestry.take_products`。
+
 ## 内置技能（`skills/`）
 
 所有内置与联动插件技能统一存放在项目根目录 [`skills/`](skills/README.md) 中，全部面向 **Minecraft 1.7.10 / GTNH 2.9.x** 撰写为简体中文。构建时由 `build.gradle.kts` 的 `processResources` 自动打包进 JAR 对应路径，随插件启用同步到客户端库目录 `config/numennh/client/library/skills/<命名空间>/`。
@@ -96,6 +104,7 @@
 | `tconstruct-guide` | `tconstruct` | 安装匠魂 | `InfiTool` 真实耐久、`tconstruct.inspect_tool`、早期工匠过渡与冶炼炉/铸造状态 | `skills/tconstruct/tconstruct-guide/` |
 | `nei-recipes` | `nei` | 客户端安装 NEI | `nei.search` / `recipes` / `uses` / `info` 配方核实标准工作流 | `skills/nei/nei-recipes/` |
 | `cropsnh-breeding` | `cropsnh` | 安装 CropsNH | 作物架杂交培育、透镜扫描、防踩踏田地规划、杂草/病害处置与属性提纯 | `skills/cropsnh/cropsnh-breeding/` |
+| `forestry-beekeeping` | `forestry` | 安装 Forestry | 蜜蜂单步杂交路径拆解、便携分析仪鉴基因、蜂箱报错排查、回交提纯与框架管理 | `skills/forestry/forestry-beekeeping/` |
 
 ## 使用方法
 

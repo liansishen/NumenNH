@@ -11,6 +11,7 @@
 | `skills/tconstruct/` | `tconstruct` | `plugins/tconstruct/numen/skills/tconstruct/` | 安装 `TConstruct` 时自动同步 |
 | `skills/nei/` | `nei` | `plugins/nei/numen/skills/nei/` | 安装 `NotEnoughItems`（客户端）时自动同步 |
 | `skills/cropsnh/` | `cropsnh` | `plugins/cropsnh/numen/skills/cropsnh/` | 安装 `cropsnh` 时自动同步 |
+| `skills/forestry/` | `forestry` | `plugins/forestry/numen/skills/forestry/` | 安装 `Forestry` 时自动同步 |
 
 每个技能是一个独立子目录，目录名与 `SKILL.md` 中的 `name` 字段保持一致。可选的附带参考文件放在 `<技能目录>/references/` 下。
 

@@ -22,6 +22,7 @@ public final class Builtin {
         gate.open("gregtech", "gregtech", content -> () -> GregTechOnForge.install(content));
         gate.open("TConstruct", "tconstruct", content -> () -> TConstructOnForge.install(content));
         gate.open("cropsnh", "cropsnh", content -> () -> CropsNHOnForge.install(content));
+        gate.open("Forestry", "forestry", content -> () -> ForestryOnForge.install(content));
     }
 
     private static final class NeiOnForge {
@@ -49,6 +50,13 @@ public final class Builtin {
 
         static void install(Path content) {
             com.liansishen.numen.plugins.cropsnh.NumenCropsNH.install(content);
+        }
+    }
+
+    private static final class ForestryOnForge {
+
+        static void install(Path content) {
+            com.liansishen.numen.plugins.forestry.NumenForestry.install(content);
         }
     }
 }
