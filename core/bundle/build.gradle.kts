@@ -17,7 +17,7 @@ plugins {
     id("com.gradleup.shadow")
 }
 
-group = "com.dwinovo.numen"
+group = "com.liansishen.numen"
 
 java {
     toolchain {
@@ -62,14 +62,15 @@ val shadowJar = tasks.named<ShadowJar>("shadowJar") {
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
     mergeServiceFiles()
 
-    relocate("com.google.gson", "com.dwinovo.numen.shaded.gson")
-    relocate("org.commonmark", "com.dwinovo.numen.shaded.commonmark")
-    relocate("org.slf4j", "com.dwinovo.numen.shaded.slf4j")
+    relocate("com.google.gson", "com.liansishen.numen.shaded.gson")
+    relocate("org.commonmark", "com.liansishen.numen.shaded.commonmark")
+    relocate("org.slf4j", "com.liansishen.numen.shaded.slf4j")
 
-    // Exclude signatures and module descriptors incompatible with 1.7.10 / fat-jar packaging.
+    // Exclude signatures, module descriptors, and colliding META-INF license files (redistributed via META-INF/third-party/).
     exclude("META-INF/*.SF")
     exclude("META-INF/*.DSA")
     exclude("META-INF/*.RSA")
+    exclude("META-INF/LICENSE", "META-INF/LICENSE.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt")
     exclude("module-info.class")
     exclude("META-INF/versions/*/module-info.class")
 }

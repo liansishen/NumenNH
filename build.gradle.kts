@@ -51,6 +51,16 @@ tasks.named<Jar>("jar") {
     from(coreBundleUnpacked) {
         exclude("META-INF/MANIFEST.MF")
     }
+    from(file("LICENSE"))
+    from(file("licenses")) {
+        into("licenses")
+    }
+    from(file("licenses/THIRD-PARTY.txt")) {
+        into("META-INF/third-party")
+    }
+    from(file("licenses/third-party")) {
+        into("META-INF/third-party")
+    }
 }
 
 val pocAutocheck = providers.gradleProperty("numenPocAutocheck")
@@ -65,6 +75,11 @@ val clientAutocheck = providers.gradleProperty("numenClientAutocheck")
 
 val clientAutojoin = providers.gradleProperty("numenClientAutojoin")
     .orElse(providers.systemProperty("numen.client.autojoin"))
+    .map { it == "true" }
+    .orElse(false)
+
+val clientDocShots = providers.gradleProperty("numenClientDocShots")
+    .orElse(providers.systemProperty("numen.client.docshots"))
     .map { it == "true" }
     .orElse(false)
 
@@ -91,6 +106,10 @@ tasks.withType<RunMinecraftTask>()
         }
         if (clientAutojoin.get()) {
             extraJvmArgs.add("-Dnumen.client.autojoin=true")
+        }
+        if (clientDocShots.get()) {
+            extraJvmArgs.add("-Dnumen.client.docshots=true")
+            args("--width", "1280", "--height", "720")
         }
         val shotDir = clientScreenshotDir.get()
         if (shotDir.isNotBlank()) {

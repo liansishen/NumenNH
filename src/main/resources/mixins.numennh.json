@@ -1,7 +1,7 @@
 {
   "required": true,
   "minVersion": "0.8.5-GTNH",
-  "package": "com.hepdd.numen.mixin",
+  "package": "com.liansishen.numen.mixin",
   "refmap": "mixins.numennh.refmap.json",
   "target": "@env(DEFAULT)",
   "compatibilityLevel": "JAVA_21",

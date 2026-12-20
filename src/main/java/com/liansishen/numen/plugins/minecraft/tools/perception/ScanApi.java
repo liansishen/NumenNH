@@ -1,0 +1,411 @@
+package com.liansishen.numen.plugins.minecraft.tools.perception;
+
+import com.liansishen.numen.script.ApiError;
+import com.liansishen.numen.script.ErrorKind;
+import com.liansishen.numen.api.NumenApi;
+import com.liansishen.numen.api.Questions;
+import com.liansishen.numen.api.describe.Descriptions;
+import com.liansishen.numen.api.describe.Subject;
+import com.liansishen.numen.api.sdk.NearbyEntities;
+import com.liansishen.numen.plugins.minecraft.tools.ScanOps;
+import com.liansishen.numen.plugins.minecraft.tools.ToolParse;
+import com.liansishen.numen.api.entity.NumenPlayer;
+import com.liansishen.numen.api.permission.Owners;
+import com.liansishen.numen.api.sdk.Asked;
+import com.liansishen.numen.api.sdk.BlockAt;
+import com.liansishen.numen.api.sdk.Call;
+import com.liansishen.numen.api.sdk.CellOrEntity;
+import com.liansishen.numen.api.sdk.Doc;
+import com.liansishen.numen.api.sdk.EntityInfo;
+import com.liansishen.numen.api.sdk.EntityRef;
+import com.liansishen.numen.api.sdk.Example;
+import com.liansishen.numen.api.sdk.Flatten;
+import com.liansishen.numen.api.sdk.Fn;
+import com.liansishen.numen.api.sdk.ItemInfo;
+import com.liansishen.numen.api.sdk.Note;
+import com.liansishen.numen.api.sdk.Omitted;
+import com.liansishen.numen.api.sdk.Pending;
+import com.liansishen.numen.api.sdk.Positional;
+import com.liansishen.numen.api.sdk.Rest;
+import com.liansishen.numen.api.sdk.SeeAlso;
+import com.liansishen.numen.api.sdk.Seen;
+import com.liansishen.numen.api.sdk.ServerCall;
+import com.liansishen.numen.api.sdk.Target;
+import com.liansishen.numen.api.compat.BlockPos;
+import com.liansishen.numen.api.compat.McRegistries;
+import net.minecraft.world.WorldServer;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.monster.EntityMob;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
+import com.liansishen.numen.api.compat.BlockState17;
+import com.liansishen.numen.api.compat.Vec3d;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * 看她周围——脚下一圈的地形图、某几种方块在哪(一串、最近的一个、一条脉)、附近有哪些种类的方块、附近有谁、
+ * 一格方块是什么、一只实体是什么、看不看得见一处。这些函数都在服务端读世界,不动世界,不占身体,什么也不存;脚本拿到的是读到的值(方块、实体都带 Pos,原样能交给下一个函数)。
+ * 看分两档:列一片({@code blocks}、{@code entities})只给指认用的几项(id、种类、位置、名字、离她多远、是谁的),不问人;细看一样
+ * ({@code block}、{@code entity})在这几项之外,再问登记着的回答者({@link Questions#BLOCK}、{@link Questions#ENTITY}:血量、
+ * 告示牌的字、里面存着什么、村民的职业、模组的机器在干什么),各人声明的字段摊在同一层。
+ */
+public final class ScanApi {
+
+    /** 找方块不写半径时搜多远:她"附近"的那一圈,一次搜索与一份结果都不大。 */
+    private static final int DEFAULT_SEARCH_RADIUS = 16;
+    /** 清点方块种类不写半径时看多远:脚下身边这一圈。 */
+    private static final int DEFAULT_TYPES_RADIUS = 8;
+    /** 跟一条脉不写半径、不写格数时的界。 */
+    private static final int DEFAULT_VEIN_RADIUS = 16;
+    private static final int DEFAULT_VEIN_COUNT = 100;
+    /** 列实体不写半径时看多远。 */
+    private static final int DEFAULT_ENTITY_RADIUS = 24;
+    private static final double MIN_ENTITY_RADIUS = 1.0;
+    private static final double MAX_ENTITY_RADIUS = 64.0;
+
+    private ScanApi() {}
+
+    public static void install(NumenApi numen) {
+        numen.api(ScanApi.class);
+    }
+
+    // ---- map ----
+
+    /** 看多大一圈。 */
+    public record MapArgs(@Doc("Half-width of the square view in blocks (" + LookAround.MIN_RADIUS + "-"
+            + LookAround.MAX_RADIUS + ").") @Omitted("use " + LookAround.DEFAULT_RADIUS) Optional<Integer> radius) {}
+
+    /** 脚下一圈的地形图。 */
+    @Doc("A top-down map of the ground around you.")
+    public record GroundMap(@Doc("The map, one string per row, north first; cells are separated by spaces.")
+                            List<String> rows,
+                            @Doc("The cell you stand in: the @.") BlockPos center,
+                            String facing,
+                            String legend) {}
+
+    @Fn("A top-down map of the ground around you: where you can walk, step, drop, swim.")
+    @Example("for _, row in ipairs(minecraft.map().rows) do print(row) end")
+    @Example("minecraft.map({radius = 12})")
+    @Note("Instant and read-only. @ is you, North is up, East is right, one cell is one block; each cell says how you "
+            + "could move onto it and the legend comes with it. To route, trace it cell by cell: . ^ , are walkable; "
+            + "# ~ ! v x block or endanger you.")
+    @Note("One map instead of many single-block looks; for things further out use `minecraft.find_blocks` or "
+            + "`minecraft.entities`.")
+    @SeeAlso({"minecraft.find_blocks", "minecraft.entities", "minecraft.block"})
+    public static GroundMap map(ServerCall call, MapArgs args) {
+        return LookAround.render(call.her(), args.radius().orElse(LookAround.DEFAULT_RADIUS));
+    }
+
+    // ---- blocks ----
+
+    /** 找哪几种方块。 */
+    public record Blocks(@Doc("The block ids or #tags to search for; name every variant.") @Rest List<String> blockIds,
+                         @Doc("Spherical search radius in blocks (max " + ScanOps.MAX_RADIUS + ").")
+                         @Omitted("search " + DEFAULT_SEARCH_RADIUS + " blocks around you") Optional<Integer> radius,
+                         @Doc("How many to return at most: the nearest this many.")
+                         @Omitted("every match within the radius") Optional<Integer> count) {}
+
+    @Fn("Find blocks of the given types near you: a list of Blocks, nearest first.")
+    @Example("local found = minecraft.find_blocks(\"iron_ore\", \"deepslate_iron_ore\")\nprint(#found, found[1] and found[1].pos.x)")
+    @Example("minecraft.find_blocks({\"iron_ore\", \"deepslate_iron_ore\"}, {radius = 32, count = 10})")
+    @Example("minecraft.find_blocks(\"#minecraft:beds\")")
+    @Note("Read-only; it returns when the search is done. Name every variant you want, or a #tag for a whole family: "
+            + "`#minecraft:beds` is every colour of bed.")
+    @Note("The result is a plain list of Blocks (name and pos), nearest first, empty when there are none: `#found` is how "
+            + "many, `found[1]` the nearest. Without count "
+            + "it holds every match within the radius, with count the nearest that many. Hand it on as it is: "
+            + "`minecraft.walk(found[1])` goes beside the nearest, `minecraft.dig(found)` walks up to the "
+            + "blocks and digs them, what it digs out dropping on the ground.")
+    @Note("Only the nearest one: `minecraft.find_block`. The ore vein a block belongs to: "
+            + "`minecraft.vein`. Which kinds of block are around at all: `minecraft.block_types`.")
+    @Note("Nothing is kept: to use what it found again, keep the result in the program, or scan again.")
+    @Note("Only loaded terrain is read: anything further out is UNKNOWN, not empty; an empty result there is not proof "
+            + "that none is there — walk that way and scan again. When it could not read all of the radius, the "
+            + "program's receipt says which part it missed.")
+    @SeeAlso({"minecraft.find_block", "minecraft.vein", "minecraft.block_types", "minecraft.dig",
+            "minecraft.block"})
+    public static Pending<List<BlockAt>> findBlocks(ServerCall call, Blocks args) {
+        return ScanOps.blocks(call.her(), args.radius().orElse(DEFAULT_SEARCH_RADIUS),
+                ToolParse.parseBlocks(args.blockIds()), args.count().orElse(null));
+    }
+
+    // ---- nearest_block ----
+
+    /** 找哪几种方块里最近的一个。 */
+    public record Nearest(@Doc("The block ids or #tags to search for; name every variant.") @Rest List<String> blockIds,
+                          @Doc("Spherical search radius in blocks (max " + ScanOps.MAX_RADIUS + ").")
+                          @Omitted("search " + DEFAULT_SEARCH_RADIUS + " blocks around you") Optional<Integer> radius) {}
+
+    @Fn("The nearest block of the given types, or nil when there is none within the radius.")
+    @Example("local bed = minecraft.find_block(\"#minecraft:beds\")\nif bed then minecraft.walk(bed.pos, 2) end")
+    @Example("minecraft.find_block(\"iron_ore\", \"deepslate_iron_ore\", {radius = 32})")
+    @Note("The same search as `minecraft.find_blocks`, asking for one: a Block (name and pos) or nil. Read-only; it "
+            + "returns when the search is done.")
+    @Note("Only loaded terrain is read: nil is not proof that none is there when the program's receipt says part of "
+            + "the radius was not read — walk that way and look again.")
+    @SeeAlso({"minecraft.find_blocks", "minecraft.vein", "minecraft.dig", "minecraft.walk"})
+    public static Pending<Optional<BlockAt>> findBlock(ServerCall call, Nearest args) {
+        return ScanOps.nearest(call.her(), args.radius().orElse(DEFAULT_SEARCH_RADIUS),
+                ToolParse.parseBlocks(args.blockIds()));
+    }
+
+    // ---- block_types ----
+
+    /** 清点多大一圈。 */
+    public record Types(@Doc("Spherical radius in blocks (max " + ScanOps.MAX_RADIUS + ").")
+                        @Omitted("look " + DEFAULT_TYPES_RADIUS + " blocks around you") Optional<Integer> radius) {}
+
+    @Fn("Which kinds of block are around you: each with how many and the nearest one, nearest kind first.")
+    @Example("for _, t in ipairs(minecraft.block_types()) do print(t.name, t.count) end")
+    @Example("local around = minecraft.block_types({radius = 12})\nprint(around[1].name, around[1].nearest.pos.x)")
+    @Note("One entry per kind of block (air left out) inside the sphere: {name, count, nearest}, nearest being a Block, "
+            + "the one of that kind closest to you. Ordered by how near that block is, so the first is the one under or "
+            + "beside you. Read-only; it returns when the count is done.")
+    @Note("To look for a kind you know the name of, `minecraft.find_blocks` or `minecraft.find_block` is "
+            + "the way; this answers \"what is here\" when you do not know what to ask for.")
+    @Note("Only loaded terrain is read: when the program's receipt says part of the radius was not read, kinds out there "
+            + "are UNKNOWN, not absent.")
+    @SeeAlso({"minecraft.find_blocks", "minecraft.find_block", "minecraft.map", "minecraft.block"})
+    public static Pending<List<ScanOps.BlockType>> blockTypes(ServerCall call, Types args) {
+        return ScanOps.types(call.her(), args.radius().orElse(DEFAULT_TYPES_RADIUS));
+    }
+
+    // ---- vein ----
+
+    /** 哪一条脉。 */
+    public record VeinOf(@Doc("A block of the vein: a Block from a scan (its cell must still hold that block), or a Pos "
+            + "(whatever is there now).") Target block,
+                         @Doc("How far from that block the vein is followed, in blocks (max " + ScanOps.MAX_RADIUS + ").")
+                         @Omitted("follow it " + DEFAULT_VEIN_RADIUS + " blocks") Optional<Integer> radius,
+                         @Doc("How many blocks to return at most.")
+                         @Omitted("up to " + DEFAULT_VEIN_COUNT) Optional<Integer> count) {}
+
+    @Fn("The vein a block belongs to: the blocks of the same kind that touch it and each other, nearest to you first.")
+    @Example("local ore = minecraft.find_block(\"iron_ore\")\nif ore then minecraft.dig(minecraft.vein(ore)) end")
+    @Example("minecraft.vein({x = 120, y = 12, z = -35}, {count = 30, radius = 8})")
+    @Note("Touching includes diagonals: from the given block it follows every neighbour of the same kind, each one's "
+            + "neighbours in turn. The given block itself is in it. A list of Blocks, nearest to you first; empty when "
+            + "that cell no longer holds that block, or holds air. Hand it on as it is: `minecraft.dig(vein)`.")
+    @Note("It stops at count blocks or at radius from the given block; when more of the vein lies beyond, the "
+            + "program's receipt says so. It reads loaded terrain only and loads nothing: a vein that runs into "
+            + "unloaded ground is reported as unfinished.")
+    @SeeAlso({"minecraft.find_block", "minecraft.find_blocks", "minecraft.dig"})
+    public static Pending<List<BlockAt>> vein(ServerCall call, VeinOf args) {
+        return ScanOps.vein(call.her(), args.block().cell(), args.block().block(),
+                args.radius().orElse(DEFAULT_VEIN_RADIUS), args.count().orElse(DEFAULT_VEIN_COUNT));
+    }
+
+    // ---- entities ----
+
+    /** 哪一类实体。 */
+    public enum Kind { HOSTILE, PASSIVE, PLAYER, ITEM, ALL }
+
+    /** 列哪些、看多远。 */
+    public record Entities(@Doc("Which entities: hostile = monsters, passive = animals and other mobs, player = "
+            + "players, item = items lying on the ground, all = everything.") @Omitted("list all of them")
+                           @Positional Optional<Kind> typeFilter,
+                           @Doc("Search radius in blocks (1-64).")
+                           @Omitted("look " + DEFAULT_ENTITY_RADIUS + " blocks around you") Optional<Double> radius) {}
+
+    /**
+     * 半径内的实体由近及远。倒下、正在消失的(死亡动画那二十来刻)不列:它已经打不着、用不了,列出来脚本会对着一具尸体再打一场。
+     */
+    @Fn("List the entities near you, nearest first, with the ids other functions take.")
+    @Example("minecraft.entities(\"hostile\")")
+    @Example("minecraft.entities({radius = 12})")
+    @Example("minecraft.entities(\"item\", {radius = 8})")
+    @Note("Picking up what lies around is walking to each: `for _, item in ipairs(minecraft.entities(\"item\", "
+            + "{radius = 8})) do pcall(minecraft.walk, item) end`. The pcall is for an item that is gone by the time "
+            + "you turn to it, taken on the way to another or merged into the pile beside it: a walk to it fails with "
+            + "not_found.")
+    @Note("Instant and read-only. All of them, nearest first: each is an Entity (id, type, category, pos, distance); a dropped item is an Item (also item, count and pickup_delay, ticks before anyone can pick it up); "
+            + "one that is somebody's (a tamed animal, a fishing bobber on its line) has owner: you, your owner, or "
+            + "the other player's id (name). One entity in full: minecraft.entity.")
+    @Note("Hand one on as it is: `local e = minecraft.entities(\"hostile\")[1]; minecraft.attack(e)`, and the same "
+            + "with minecraft.use_entity(e) or minecraft.walk(e.pos). An id is kind@code, like zombie@3f9a1c "
+            + "(player@ab12cd for a player, with its name in name): the code is the start of the entity's UUID, so it is the same "
+            + "after a restart.")
+    @SeeAlso({"minecraft.entity", "minecraft.map", "minecraft.attack", "minecraft.use_entity"})
+    public static List<Seen> entities(ServerCall call, Entities args) {
+        NumenPlayer self = call.her();
+        double radius = Math.clamp(args.radius().orElse((double) DEFAULT_ENTITY_RADIUS), MIN_ENTITY_RADIUS,
+                MAX_ENTITY_RADIUS);
+        Kind filter = args.typeFilter().orElse(Kind.ALL);
+        List<Entity> raw = NearbyEntities.within(self, radius, Entity.class, e -> !e.isDead && e.isEntityAlive());
+        raw = new ArrayList<>(raw);
+        raw.sort(Comparator.comparingDouble(self::getDistanceToEntity));
+        List<Seen> out = new ArrayList<>();
+        for (Entity e : raw) {
+            if (filter != Kind.ALL && filter != kindOf(e)) {
+                continue;
+            }
+            out.add(row(e, basics(self, e)));
+        }
+        return out;
+    }
+
+    /**
+     * 一只实体指认用的几项:编号、种类、位置、名字,加上哪一类、离她多远(同一层世界里才有)、是谁的。列一片与细看一只说的是这同一份;
+     * 血量这类状态是回答者答的,不在这里。
+     */
+    private static EntityInfo basics(NumenPlayer self, Entity e) {
+        return EntityInfo.of(e).seen(Optional.of(kindOf(e).name().toLowerCase(java.util.Locale.ROOT)),
+                e.worldObj == self.worldObj ? Optional.of(Math.round(self.getDistanceToEntity(e) * 10.0) / 10.0) : Optional.empty(),
+                Optional.ofNullable(Owners.toldTo(self, e)));
+    }
+
+    /** 交给脚本的那一行:掉落物在实体的那些字段之外带上它是什么、几个、多久之后能捡,别的就是 {@code info}。 */
+    private static Seen row(Entity e, EntityInfo info) {
+        return e instanceof EntityItem item ? item(item, info) : info;
+    }
+
+    /** 地上的一件掉落物此刻的那一行,和 {@code minecraft.entities} 列它时是同一份:别的函数交回掉落物时用它。 */
+    public static ItemInfo item(NumenPlayer self, EntityItem item) {
+        return item(item, basics(self, item));
+    }
+
+    private static ItemInfo item(EntityItem item, EntityInfo info) {
+        ItemStack stack = item.getEntityItem();
+        // 刚掉下来的东西原版要过一小段冷却才让人捡:还剩几刻写在行里,走到跟前没捡起来时看得出是不是还在冷却
+        return new ItemInfo(info, McRegistries.itemId(stack.getItem()).toString(), stack.stackSize,
+                com.liansishen.numen.plugins.minecraft.platform.IVanillaAccess.INSTANCE.pickupDelay(item));
+    }
+
+    private static Kind kindOf(Entity e) {
+        if (e instanceof EntityPlayer) {
+            return Kind.PLAYER;
+        }
+        if (e instanceof EntityMob) {
+            return Kind.HOSTILE;
+        }
+        return e instanceof EntityItem ? Kind.ITEM : Kind.PASSIVE;
+    }
+
+    // ---- entity ----
+
+    /** 哪一只。 */
+    public record Who(@Doc("The entity: an Entity from minecraft.entities, or its id (zombie@3f9a1c).")
+                      EntityRef entity) {}
+
+    @Fn("One entity in full: what minecraft.entities lists for it, and what else is known about it (health, effects, "
+            + "what it holds and wears, a villager's profession, whether an animal is tamed).")
+    @Example("local v = minecraft.entity(\"villager@3f9a1c\")\nif v.profession then print(v.profession, v.trade_level) end")
+    @Example("print(minecraft.entity(\"wolf@3f9a1c\").sitting)")
+    @Note("Instant and read-only, for an entity that is loaded in your dimension. The same Entity (or Item) "
+            + "minecraft.entities lists, with what is known about it added as fields of the same table.")
+    @Note("Each field is there only when it applies to this entity (a villager has profession, a zombie does not), and a "
+            + "mod's integration adds fields of its own for its entities. The Entity class lists them all.")
+    @SeeAlso({"minecraft.entities", "minecraft.block", "minecraft.watch"})
+    public static Seen entity(ServerCall call, Who args) {
+        return full(call.her(), call.entity(args.entity()));
+    }
+
+    /** 一只实体完整的样子:列一片时说的那一行,加上问一圈得到的字段。细看一只、盯着一只等它变、问自己与主人,交回的都是这同一份。 */
+    public static Seen full(NumenPlayer self, Entity e) {
+        return row(e, basics(self, e).answered(Descriptions.of(Questions.ENTITY, self, e)));
+    }
+
+    // ---- block ----
+
+    /** 哪一格。 */
+    public record Cell(@Doc("The block's cell.") BlockPos cell) {}
+
+    /** 一格方块的详情:方块 id 与位置、离她多远,再加回答者们说的字段(状态、挖它要什么、够不够得着、告示牌的字……),摊在同一层。 */
+    @Doc("One block in full: what it is and what else is known about it, as fields of the same table: its state, what "
+            + "digging it takes, whether it is in reach, a sign's text, what it holds; each is there only when it applies.")
+    public record BlockInfo(@Flatten BlockAt block,
+                            @Doc("Blocks from you.") double distance,
+                            @Flatten @Asked(Subject.BLOCK) Map<String, Object> asked) {}
+
+    @Fn("One block: its id and state, hardness, whether your held tool is right, whether it is in reach, "
+            + "and what else is known about it (a sign's text, what it holds).")
+    @Example("minecraft.block({x = 120, y = 64, z = -35})")
+    @Example("local held = minecraft.block({x = 120, y = 64, z = -35})\nif held.inventories "
+            + "then for _, it in ipairs(held.inventories[1].items) do print(it.item, it.count) end end")
+    @Example("print(minecraft.block({x = 120, y = 64, z = -35}).cook_percent)")
+    @Note("Instant and read-only, from any distance; nothing is opened or moved. The block id, how far it is, and what is "
+            + "known about it as fields of the same table: each is there only when it applies, and a mod's integration "
+            + "adds fields of its own for its blocks. The Block class lists them all.")
+    @Note("What a block holds is read here (inventories, fluids and energy, on a block that exposes its storage the way "
+            + "chests and furnaces do). Putting in and taking out are the station functions: "
+            + "minecraft.put and minecraft.take for a chest or a barrel, minecraft.furnace_input, minecraft.brewing_bottles and the others.")
+    @SeeAlso({"minecraft.find_blocks", "minecraft.entity", "minecraft.sight"})
+    public static BlockInfo block(ServerCall call, Cell args) {
+        NumenPlayer self = call.her();
+        BlockPos pos = args.cell();
+        double distance = Math.sqrt(self.getDistanceSq(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5));
+        return new BlockInfo(BlockAt.of(pos, BlockState17.of(self.worldObj, pos)), Math.round(distance * 10.0) / 10.0,
+                Descriptions.of(Questions.BLOCK, self, pos));
+    }
+
+    // ---- sight ----
+
+    /** 看哪儿。 */
+    public record Look(@Doc("What to look at: a cell (a Pos, a Block) or an entity.") CellOrEntity target) {}
+
+    /** 看不看得见。 */
+    public record Sight(@Doc("A line from your eyes reaches it.") boolean visible,
+                        @Doc("Blocks from your eyes.") double distance,
+                        @Doc("When you cannot see it: the first block in the way, one to dig out before grass and the "
+                                + "like.") Optional<BlockAt> blockedBy) {}
+
+    /**
+     * 她看不看得见:一格是从她的眼睛朝那一格冲着她的各面打视线({@link com.liansishen.numen.api.entity.Sight},看不看得见一格只在那里判),
+     * 有一面碰上它、路上没隔着东西就看得见;空着的一格(没有轮廓)是视线到它中心不隔东西;一只实体照原版的视线判(看它的眼睛)。看不见时说
+     * 挡着的第一格:先说要挖开的硬遮挡,只隔着草这类软遮挡时是那一格。
+     */
+    @Fn("Whether you can see a cell or an entity from where you stand, and what is in the way when you cannot.")
+    @Example("local s = minecraft.sight({x = 120, y = 64, z = -35})\nprint(s.visible, s.blocked_by)")
+    @Example("minecraft.sight(\"zombie@3f9a1c\")")
+    @Note("Instant and read-only. A cell is seen when a line from your eyes reaches one of its faces turned to you (an "
+            + "empty cell: its middle) with nothing in between; an entity, when you see its eyes.")
+    @Note("Sight is not needed to click or dig: minecraft.use_block and minecraft.dig only need the target within reach.")
+    @SeeAlso({"minecraft.block", "minecraft.entities"})
+    public static Sight sight(ServerCall call, Look args) {
+        NumenPlayer her = call.her();
+        WorldServer level = her.getServerForPlayer();
+        Vec3d eye = new Vec3d(her.posX, her.posY + her.getEyeHeight(), her.posZ);
+        CellOrEntity target = args.target();
+        boolean visible;
+        com.liansishen.numen.api.entity.Sight.Trace seen;
+        Vec3d to;
+        if (target.entity() != null) {
+            Entity entity = target.entity().in(level);
+            if (entity == null) {
+                throw new ApiError(ErrorKind.NOT_FOUND, target.entity() + " is not near you", Call.of("minecraft.entities"));
+            }
+            to = new Vec3d(entity.posX, entity.posY + entity.getEyeHeight(), entity.posZ);
+            visible = her.canEntityBeSeen(entity);
+            seen = com.liansishen.numen.api.entity.Sight.trace(level, eye, to, null);
+        } else {
+            BlockPos cell = target.cell();
+            boolean solid = com.liansishen.numen.api.entity.Sight.clickable(level, cell);
+            to = Vec3d.atCenterOf(cell);
+            seen = null;
+            visible = false;
+            for (Vec3d point : solid ? com.liansishen.numen.api.entity.Sight.faces(level, eye, cell) : List.of(to)) {
+                com.liansishen.numen.api.entity.Sight.Trace trace =
+                        com.liansishen.numen.api.entity.Sight.trace(level, eye, point, cell);
+                boolean clear = solid ? trace.clear() : trace.hard().isEmpty() && trace.soft().isEmpty();
+                if (clear || seen == null || trace.hard().size() < seen.hard().size()) {
+                    seen = trace;
+                    visible = clear;
+                }
+                if (clear) {
+                    break;
+                }
+            }
+        }
+        BlockPos blocker = visible || seen == null ? null : !seen.hard().isEmpty() ? seen.hard().get(0)
+                : seen.soft().isEmpty() ? null : seen.soft().get(0);
+        return new Sight(visible, Math.round(eye.distanceTo(to) * 10.0) / 10.0,
+                blocker == null ? Optional.empty() : Optional.of(BlockAt.of(blocker, BlockState17.of(level, blocker))));
+    }
+}

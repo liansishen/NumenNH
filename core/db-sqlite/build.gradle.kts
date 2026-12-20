@@ -2,7 +2,7 @@ plugins {
     `java-library`
 }
 
-group = "com.dwinovo.numen"
+group = "com.liansishen.numen"
 
 java {
     toolchain {

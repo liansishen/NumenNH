@@ -3,7 +3,7 @@ plugins {
     `java-test-fixtures`
 }
 
-group = "com.dwinovo.numen"
+group = "com.liansishen.numen"
 
 java {
     toolchain {

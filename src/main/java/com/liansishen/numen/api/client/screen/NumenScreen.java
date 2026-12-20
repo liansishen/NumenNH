@@ -1,0 +1,1814 @@
+package com.liansishen.numen.api.client.screen;
+
+
+import com.liansishen.numen.api.client.ui.NumenStyle;
+import com.liansishen.numen.api.agent.llm.ConvoState;
+import com.liansishen.numen.api.agent.conversation.Conversation;
+import com.liansishen.numen.api.agent.provider.AssistantTurn;
+import com.liansishen.numen.api.agent.provider.LlmToolCall;
+import com.liansishen.numen.api.client.agent.ClientCompanions;
+import com.liansishen.numen.api.client.agent.ClientNumenLookup;
+import com.liansishen.numen.api.client.agent.Conversations;
+import com.liansishen.numen.api.client.agent.CompanionView;
+import com.liansishen.numen.api.client.agent.NumenRoster;
+import com.liansishen.numen.api.client.agent.StatusLine;
+import com.liansishen.numen.api.client.chat.SelectedCompanion;
+import com.liansishen.numen.api.client.data.ClientNumenState;
+import com.liansishen.numen.api.client.agent.ClientLibraries;
+import com.liansishen.numen.api.data.ModLanguageData;
+import com.liansishen.numen.api.persona.PersonaLibrary;
+import com.liansishen.numen.api.platform.Services;
+import com.liansishen.numen.shaded.gson.JsonArray;
+import com.liansishen.numen.shaded.gson.JsonObject;
+import com.liansishen.numen.shaded.gson.JsonParser;
+import net.minecraft.client.gui.FontRenderer;
+import com.liansishen.numen.api.compat.client.GuiGraphics;
+import net.minecraft.client.gui.GuiScreen;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
+import com.liansishen.numen.api.client.ui.KeyCodes;
+import com.liansishen.numen.api.client.ui.mc.LwjglKeyMap;
+import com.liansishen.numen.api.compat.client.ClientMc;
+import com.liansishen.numen.api.client.skin.CompanionFace;
+import com.liansishen.numen.api.network.NumenNetwork;
+import com.liansishen.numen.api.client.ui.part.PageKit;
+import com.liansishen.numen.api.compat.client.PlayerFaceRenderer17;
+import net.minecraft.client.entity.AbstractClientPlayer;
+import com.liansishen.numen.api.compat.client.PlayerSkin17;
+import net.minecraft.util.IChatComponent;
+import com.liansishen.numen.api.compat.McText;
+import com.liansishen.numen.api.compat.EquipSlot;
+import net.minecraft.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The owner-facing companion panel: one tabbed screen per Numen (Chat / Items /
+ * Settings), opened from the roster or hotkey. Resolves the companion lazily by
+ * UUID so it works at any distance.
+ *
+ * <h2>Chat tab</h2>
+ * A scrollable transcript that takes the full width, from the name band down to a dim status line
+ * above the input (pi's footer + working indicator in one): spinner while she works, context percent
+ * on the right. Her long-term goal is pinned under the header (click to unfold its details, × hides
+ * it for this session); her plan (the {@code todo} tool) is a checklist message in the transcript. Tool calls
+ * show a spinner while running and a green check once their result lands — the raw
+ * tool-result JSON is NOT shown (it only flips the call to done), keeping the chat
+ * readable.
+ */
+public final class NumenScreen extends GuiScreen {
+
+    // ---- layout ----
+    // 面板的大小与位置由 PanelFrame 按 Numen 自己的缩放算(见 init);下面只是各页内部的版面常量。
+    /** 抬头两行:名字一行、状态一行(Telegram 的"在线 / 正在输入…"),页签在右侧居中。 */
+    private static final int HEADER_H = com.liansishen.numen.api.client.ui.part.PageKit.HEAD_H;
+    private static final int INPUT_H = 18;
+    private static final int PAD = 8;
+    /**
+     * 上层压在下层之上的深度差。原版字体的删除线、下划线是深度往前 0.01 画的,同一深度后画的方块盖不住它,
+     * 对话里划掉的计划项、@ 名字的下划线就会穿透模态卡、菜单、滑进来的页;每一层比下面一层再往前这么多,
+     * 后画的才真盖得住。
+     */
+    private static final int Z_LAYER = 100;
+
+    // ---- palette: static but REFRESHABLE — the theme picker calls repaint() and every
+    // constant re-reads UiTheme.current() (single active theme, shared by all instances). ----
+    private static int BORDER, ACCENT, TXT, TXT_MUTED, TXT_FAINT, ON_BAND_FAINT,
+            CTA, ON_CTA, FIELD, FAIL;
+    static { repaint(); }
+
+    /** Re-read every palette constant from the current theme (called after a theme switch). */
+    static void repaint() {
+        UiTheme t = UiTheme.current();
+        BORDER = t.border();
+        ACCENT = t.cta();
+        TXT = t.text();
+        TXT_MUTED = t.textDim();
+        TXT_FAINT = t.faint();
+        ON_BAND_FAINT = t.onBandFaint();
+        CTA = t.cta();
+        ON_CTA = t.onCta();
+        FIELD = t.field();
+        FAIL = t.fail();
+    }
+
+    /** 输入框上方那一行的高度:只在有一时的提示(整理记忆、没绑模型、命令回话、麦克风)时滑出来。 */
+    private static final int STATUS_H = 14;
+    /** 那一行露出多高(像素,按趋近走):平时 0,不占地方。 */
+    private float dockShown;
+    private long lastPinFrameMs;
+    /**
+     * 悬停提示延迟出:和网页一样,指针停住一会儿才出,扫过去不闪。同一条提示从第一次出现起计时,
+     * 内容一变重新计——所以键是提示的文字本身。
+     */
+    private static final int TIP_DELAY_MS = 400;
+    /** 从一条提示挪到旁边另一条,这么久之内免延迟(Radix 的 skipDelay):扫过一排图标时后面的立刻出。 */
+    private static final int TIP_SKIP_MS = 300;
+    private String tipKey;
+    private long tipSince;
+    private long tipLastShownMs;
+    /** 名字那一行的顶边;状态行在它下面。 */
+    private static final int NAME_Y = 6;
+    private static final int STATUS_Y = 17;
+
+    // ---- 抬头第二行:换字时交叉淡出,不硬切。键是"哪种状态",字可以每帧变(倒计时、动点) ----
+    private static final int STATUS_FADE_MS = 180;
+    private String statusKey, statusPrevKey, statusPrevText;
+    private long statusSwitchMs;
+
+    /** 抬头第二行此刻该说什么;没对着谁是 null。 */
+    private StatusLine headerStatus(UUID her, long now) {
+        return conv == null ? null : StatusLine.of(her, now);
+    }
+
+    private void renderStatusText(GuiGraphics g, UUID her, int x, int limit) {
+        long now = System.currentTimeMillis();
+        StatusLine st = headerStatus(her, now);
+        String key = st == null ? null : st.key();
+        if (!java.util.Objects.equals(key, statusKey)) {
+            statusPrevKey = statusKey;
+            statusPrevText = statusPrevKey == null ? null : lastStatusText;
+            statusKey = key;
+            statusSwitchMs = now;
+        }
+        lastStatusText = st == null ? null : st.text();
+        float p = Math.min(1f, (now - statusSwitchMs) / (float) STATUS_FADE_MS);
+        float e = com.liansishen.numen.api.client.ui.Anim.easeOutCubic(p);
+        int y = top + STATUS_Y;
+        int room = limit - x;
+        // 换行式过渡:旧字往上滑出一整行、新字从下面滑入一整行,裁剪框只露这一行——任一时刻只看得见一行,
+        // 不会两行字叠在一起(交叉淡出会叠)。滑的同时也淡,边缘不生硬。
+        int lh = fontRendererObj.FONT_HEIGHT;
+        com.liansishen.numen.api.client.ui.mc.Scissors.enable(g, x, y - 1, limit, y + lh + 1);
+        if (statusPrevText != null && p < 1f) {
+            txt(g, McText.literal(Nb.clip(fontRendererObj, statusPrevText, room)), x, y - Math.round(lh * e), fade(ON_BAND_FAINT, 1f - e));
+        }
+        if (st != null && e > 0.02f) {
+            txt(g, McText.literal(Nb.clip(fontRendererObj, st.text(), room)), x, y + Math.round(lh * (1f - e)), fade(ON_BAND_FAINT, e));
+        }
+        g.disableScissor();
+    }
+
+    private String lastStatusText;
+
+    /** 按比例压透明度。字体把接近全透明的颜色当不透明画,所以压到底时直接不画(调用方判)。 */
+    private static int fade(int argb, float f) {
+        int a = Math.max(8, Math.round((argb >>> 24) * Math.max(0f, Math.min(1f, f))));
+        return (argb & 0xFFFFFF) | (a << 24);
+    }
+
+
+    /**
+     * 面板对着的会话(左栏切换就地换);null = 空面板(没同伴,或只开设置页)。
+     * 它就是跟那只同伴的私聊,见 {@link #solo()}——面板没有第二个"当前是谁"。
+     */
+    private Conversation conv;
+    /**
+     * 面板中间对着的不是她的记录时,是什么:一段聊天的编号,或申请页({@code ChatPage.REQUESTS});对着她的记录是 null。
+     * 对着聊天或申请页时 {@link #conv} 不动,是之前对着的那一只——编辑页、设置这些同伴专属的东西仍落在她身上。
+     */
+    private String room;
+
+
+    /** 聊天输入行(NumenUI):四颗图标钮 + 输入框,见 ChatInputBar。 */
+    private com.liansishen.numen.api.client.screen.chat.ChatInputBar inputBar;
+    private String savedInput = "";
+    /** 重建输入行时带过去的引用(和 savedInput 一样只活过这一次重建)。 */
+    private com.liansishen.numen.api.client.screen.chat.ChatInputBar.QuoteState savedQuote;
+    /** 重建输入行时带过去的附件;只活过这一次重建。 */
+    private java.util.List<com.liansishen.numen.api.agent.provider.Picture> savedAttachments = java.util.List.of();
+
+    /** 配置页(召唤、编辑同伴):从右边推进来的一整页,见 SetupPage。 */
+    private final SetupPage summon = new SetupPage(new SetupHost());
+    private boolean summonOpen;
+    private final com.liansishen.numen.api.client.ui.Tween summonT = new com.liansishen.numen.api.client.ui.Tween(0f);
+    /** 召唤页上点"+"开的选皮肤卡:选定进召唤页的草稿,收卡回到召唤页。 */
+    private SkinPickerPanel summonSkinPanel;
+    /**
+     * 模态卡的槽:召唤、编辑同伴、分组同一时刻只开一张,当前 tab 内容照常渲染作背景。
+     * 关卡时卡还留在槽里画完淡出({@link #cardBox}),淡没了才拆;这期间背景仍被挡着、卡也不接事件。
+     */
+    private ModalCard modalCard;
+    /** 模态卡的暗幕、外框与出没(和确认卡同一个 DialogBox)。 */
+    private final com.liansishen.numen.api.client.ui.widget.DialogBox cardBox =
+            new com.liansishen.numen.api.client.ui.widget.DialogBox();
+    /** 选皮肤卡(NumenUI):从编辑页的皮肤格点开,见 SkinPickerPanel。 */
+    private SkinPickerPanel skinPanel;
+    /** 屏幕级浮层根:承载遣散的确认卡;浮层在场时背景全屏蔽。 */
+    private final com.liansishen.numen.api.client.ui.widget.UiRoot overlayUi =
+            new com.liansishen.numen.api.client.ui.widget.UiRoot();
+    private final com.liansishen.numen.api.client.ui.widget.ConfirmDialog dismissDialog =
+            new com.liansishen.numen.api.client.ui.widget.ConfirmDialog();
+
+    /** 设置窗口:盖在当前页上的一层,见 SettingsWindow。 */
+    private final com.liansishen.numen.api.client.screen.settings.SettingsWindow settings =
+            new com.liansishen.numen.api.client.screen.settings.SettingsWindow(
+                    new com.liansishen.numen.api.client.screen.settings.SettingsWindow.Screen() {
+                        @Override public FontRenderer font() { return NumenScreen.this.fontRendererObj; }
+                        @Override public int left() { return left; }
+                        @Override public int top() { return top; }
+                        @Override public int panelW() { return panelW; }
+                        @Override public int panelH() { return panelH; }
+                        @Override public UUID uuid() { return solo(); }
+                        @Override public void rebuild() { NumenScreen.this.rebuild(); }
+                        @Override public void close() { settings.hide(); }
+                        @Override public void tip(List<IChatComponent> lines, int x, int y) {
+                            pendingTip = lines;
+                            pendingTipX = x;
+                            pendingTipY = y;
+                        }
+                        @Override public void repaintPalette() { repaint(); }
+                    });
+
+    private String micNotice;
+    private long micNoticeUntil;
+
+    // A hovered-row tooltip (MCP / skill list) collected during section render, drawn last so
+    // it sits above every later draw. Cleared each frame.
+    private List<IChatComponent> pendingTip;
+    private int pendingTipX, pendingTipY;
+
+    // Widgets are registered for EVENTS only (addWidget) and rendered MANUALLY at the end of the
+    // frame, so they sit ON TOP of the panel background instead of being painted over by it (the
+    // "dim fields" bug — the panel fill ran after the auto-rendered widgets).
+    private int vWidth, vHeight;
+    private double lastDragX, lastDragY;
+    private boolean dragging;
+
+    // geometry resolved in init(): the whole panel rectangle in Numen's virtual units
+    private int left, top, railX;
+    private int panelW, panelH;
+    /** 面板按 Numen 自己的缩放画:缩放、虚拟宽高、面板的位置都从它来。 */
+    private com.liansishen.numen.api.client.ui.mc.NumenSpace space;
+
+    private static com.liansishen.numen.api.client.ui.PanelPalette palette() {
+        return com.liansishen.numen.api.client.ui.PanelPalette.of(UiTheme.current().isDark(),
+                com.liansishen.numen.api.client.ui.PanelPalette.DEFAULT_ACCENT);
+    }
+    /**
+     * 面板层:整块面板(底、每一页、卡片、浮层)都画在它上面,贴回屏幕时按面板的圆角裁边、整块乘不透明度。
+     * 所以页与页怎么滑、里面的东西怎么叠,都出不了面板的形状(原型 {@code #panel} 的 overflow:hidden)。
+     */
+    private final com.liansishen.numen.api.client.ui.mc.Layer panelLayer = new com.liansishen.numen.api.client.ui.mc.Layer();
+
+    /** 联系人、群、申请上点了什么之后做什么(菜单、选择框、确认、发请求);浮层开在本屏的浮层根上。 */
+    private final com.liansishen.numen.api.client.screen.chat.ContactActions contactActions =
+            new com.liansishen.numen.api.client.screen.chat.ContactActions(new ContactHost());
+    /** 聊天页的外壳:会话列、名字胶囊、资料面板;对话与输入行画在它留出来的那一块里。 */
+    private final com.liansishen.numen.api.client.screen.chat.ChatPage page =
+            new com.liansishen.numen.api.client.screen.chat.ChatPage(new PageHost(), ClientMc.font(), contactActions, new HerHost());
+    /** 输入行:一行单行框,底边离面板底 6,左右各离 6(照原型的输入区)。 */
+    private static final int COMPOSER_H = 20;
+    private static final int COMPOSER_PAD_X = 6;
+    private static final int COMPOSER_PAD_BOTTOM = 6;
+    /** 对话顶上给名字胶囊留的空(胶囊浮在对话上面)。 */
+    private static final int PILL_ROOM = 32;
+
+    /** Chat transcript view (bubbles + tool chips + eased scroll); reset on companion/tab switch. */
+    private final com.liansishen.numen.api.client.screen.chat.ChatView chatView =
+            new com.liansishen.numen.api.client.screen.chat.ChatView(
+                    ClientMc.font(), () -> conv, this::submitChat, this::openSettingsWindow, this::openHeard);
+    /** 一段聊天、申请页在中间那一块里的样子;面板对着它们时由 {@link #center()} 交出去。 */
+    private final com.liansishen.numen.api.client.screen.chat.RoomView roomView =
+            new com.liansishen.numen.api.client.screen.chat.RoomView(ClientMc.font(), () -> room,
+                    (what, error) -> contactActions.refused(error));
+    private final com.liansishen.numen.api.client.screen.chat.RequestsView requestsView =
+            new com.liansishen.numen.api.client.screen.chat.RequestsView(ClientMc.font(),
+                    (what, error) -> contactActions.refused(error));
+
+    private NumenScreen(Conversation conv) {
+        super();
+        this.conv = conv;
+        // 面板对着谁 = 当前交互对象:开在谁身上、切到谁,R/Y/V 就对着谁——一个"当前",不是两个
+        if (conv != null) SelectedCompanion.set(conv);
+        if (conv != null) savedInput = Conversations.instance().draft(conv);   // 上次没发完的话还在
+    }
+
+    private static String titleOf(Conversation c) {
+        return c == null ? "Numen" : "Numen - " + c.displayName(NumenRoster.instance()::name);
+    }
+
+    /** Open the panel focused on a specific companion. */
+    public static void open(UUID uuid) {
+        ClientMc.mc().displayGuiScreen(new NumenScreen(Conversations.instance().of(uuid)));
+    }
+
+    /** {@code /numen settings} 入口:直接落在设置页(全局配置与同伴无关,空面板也能用)。 */
+    public static void openSettings() {
+        var entries = NumenRoster.instance().entries();
+        NumenScreen screen = new NumenScreen(
+                entries.isEmpty() ? null : Conversations.instance().of(entries.get(0).uuid()));
+        screen.settings.show();   // 从命令开的:直接开着设置窗口
+        ClientMc.mc().displayGuiScreen(screen);
+    }
+
+    /**
+     * Hotkey entry: open the workspace on the companion that is waiting for the owner's consent (the one the
+     * HUD hint names — her request sits in the chat with its buttons), else the first companion (or an empty panel
+     * to summon from).
+     */
+    public static void openWorkspace() {
+        var asking = com.liansishen.numen.api.client.consent.ConsentCards.first();
+        if (asking != null) {
+            ClientMc.mc().displayGuiScreen(
+                    new NumenScreen(Conversations.instance().of(asking.companion())));
+            return;
+        }
+        // 开在当前交互对象上(转盘选的、面板上次对着的);没选过就落在第一只。
+        // 不看准星:准星是 Y/V"走到跟前说话"的规矩,开面板时正好看着谁不该把选择改成她的私聊。
+        Conversation target = SelectedCompanion.get();
+        if (target == null) {
+            var entries = NumenRoster.instance().entries();
+            target = entries.isEmpty() ? null : Conversations.instance().of(entries.get(0).uuid());
+        }
+        ClientMc.mc().displayGuiScreen(new NumenScreen(target));
+    }
+
+    /** 聊天页要屏幕做的事:都落回屏幕自己已有的入口。 */
+    private final class PageHost implements com.liansishen.numen.api.client.screen.chat.ChatPage.Host {
+        @Override public List<Conversation> rows() { return rail(); }
+
+        @Override public Conversation current() { return conv; }
+
+        @Override public String room() { return room; }
+
+        @Override public String query() { return railQuery.strip().toLowerCase(java.util.Locale.ROOT); }
+
+        @Override public void open(Conversation c) {
+            if (cardLive()) closeCard();
+            if (sameAs(c, conv)) faceRoom(null);   // 正对着聊天或申请页时点她:回到她的记录
+            else switchTo(c);
+        }
+
+        @Override public void openRoom(String chat) {
+            if (cardLive()) closeCard();
+            faceRoom(chat);
+        }
+
+        @Override public void openRequests() {
+            if (cardLive()) closeCard();
+            faceRoom(com.liansishen.numen.api.client.screen.chat.ChatPage.REQUESTS);
+        }
+
+        @Override public void openSettings() { openSettingsWindow(); }
+
+        @Override public void openVoiceSettings() {
+            settings.show(com.liansishen.numen.api.client.screen.settings.SettingsWindow.VOICE);
+        }
+
+        @Override public void openPermissionSettings() {
+            settings.show(com.liansishen.numen.api.client.screen.settings.SettingsWindow.PERMISSION);
+        }
+
+        @Override public String statusLine(Conversation c, long nowMs) {
+            UUID her = Conversations.instance().soloOf(c);
+            StatusLine st = headerStatus(her, nowMs);
+            return st == null ? "" : st.text();
+        }
+
+        @Override public String activity(Conversation c, long nowMs) { return activityOf(c, nowMs); }
+
+        @Override public void tip(String text, int x, int y) {
+            NumenScreen.this.tip(java.util.List.of(McText.literal(text)), x, y);
+        }
+
+        @Override public boolean covered() { return modalOpen() || overlayOpen() || !pageLive(); }
+
+        @Override public void placeSearch(int x, int y, int w, int h, boolean visible) {
+            searchX = x;
+            searchY = y;
+            searchW = w;
+            searchH = h;
+            searchVisible = visible;
+            if (searchField != null) searchField.setBounds(x, y, w, h);
+        }
+    }
+
+    /** 资料面板上对她做的事:都落回屏幕自己已有的页、卡与确认。 */
+    private final class HerHost implements com.liansishen.numen.api.client.screen.chat.HerActions {
+        @Override public void edit(UUID her) { editCompanion(her); }
+
+        @Override public void option(UUID her, String option, int x, int y) { openOptionMenu(her, option, x, y); }
+
+        @Override public void note(UUID her, String name) { openNote(her, name); }
+
+        @Override public void schedule(UUID her, String id) { openSchedule(her, id); }
+
+        @Override public void exportMemory(UUID her) {
+            com.liansishen.numen.api.client.agent.MemoryFiles.ask(her, nameFor(her));
+        }
+
+        @Override public void wipe(UUID her) { openWipeConfirm(her); }
+
+        @Override public void dismiss(UUID her) { openDismissConfirm(her); }
+    }
+
+    /** 联系人那些操作要屏幕做的事。 */
+    private final class ContactHost implements com.liansishen.numen.api.client.screen.chat.ContactActions.Host {
+        @Override public com.liansishen.numen.api.client.ui.widget.UiRoot overlay() { return overlayUi; }
+
+        @Override public int left() { return railX; }
+
+        @Override public int top() { return top; }
+
+        @Override public int panelW() { return panelW; }
+
+        @Override public int panelH() { return panelH; }
+
+        @Override public FontRenderer font() { return fontRendererObj; }
+
+        @Override public void openRoom(String chat) { faceRoom(chat); }
+
+        @Override public void leaveRoom() { faceRoom(null); }
+
+        @Override public void summon() { openSummon(); }
+
+        @Override public void yieldKeyboard() {
+            if (inputBar != null) inputBar.setFocused(false);
+            if (searchActive) blurSearch();
+        }
+    }
+
+    /**
+     * 面板中间换成对着一段聊天、申请页({@code ChatPage.REQUESTS}),或回到她的记录(null)。输入行跟着换:
+     * 她的记录里没发完的话存成她的草稿,回来时拿回来;聊天里没发完的话不留。
+     */
+    private void faceRoom(String target) {
+        if (java.util.Objects.equals(target, room)) return;
+        if (room == null && conv != null && inputBar != null) Conversations.instance().setDraft(conv, inputBar.text());
+        room = target;
+        inputBar = null;
+        savedInput = room == null && conv != null ? Conversations.instance().draft(conv) : "";
+        savedQuote = null;
+        savedAttachments = java.util.List.of();
+        roomView.reset();
+        requestsView.reset();
+        rebuild();
+    }
+
+    /** 她的记录里点了一块"进来的话":去那段聊天({@code herView} 是它在她看来的身份);主人看不到的(已经没了)就不动。 */
+    private void openHeard(String herView) {
+        UUID her = solo();
+        if (her != null) com.liansishen.numen.api.client.screen.chat.ContactLook.chatSeenAs(her, herView).ifPresent(this::faceRoom);
+    }
+
+    /**
+     * 中间那一块此刻是什么:她的记录、一段聊天、申请页;面板什么都没对着(一只同伴都没有)是 null,那里画的是召唤的空面板。
+     * 画什么、指针滚轮键盘交给谁,都只问这里。
+     */
+    private com.liansishen.numen.api.client.screen.chat.CenterView center() {
+        if (room == null) return conv == null ? null : chatView;
+        return com.liansishen.numen.api.client.screen.chat.ChatPage.REQUESTS.equals(room) ? requestsView : roomView;
+    }
+
+    /** 面板对着的那段聊天(镜像里的);对着的不是聊天、或它已经没了是 null。 */
+    private com.liansishen.numen.api.client.agent.ContactData.Chat facedChat() {
+        var contacts = com.liansishen.numen.api.client.seat.ClientSeats.contacts();
+        return room == null || contacts == null ? null : contacts.chat(room).orElse(null);
+    }
+
+    /** 聊天页的外壳此刻接指针:上面没盖着配置页、设置窗口。 */
+    private boolean pageLive() {
+        return !summonOpen && !settings.open();
+    }
+
+    /** Switch the panel to another conversation in place (left-rail click) — no reopen. */
+    private void switchTo(Conversation c) {
+        if (sameAs(c, conv)) {
+            conv = c;   // 同一个会话也换成最新的那份
+            SelectedCompanion.set(c);
+            return;
+        }
+        // 没发出去的话留在原来那个会话里(Telegram 的草稿),切到的会话拿回它自己的
+        if (room == null && conv != null && inputBar != null) Conversations.instance().setDraft(conv, inputBar.text());
+        show(c);
+    }
+
+    /**
+     * 面板对着的会话没了(遣散了那一只):跳到另一个会话,没有就回空面板。它的草稿随它去,不再存。
+     */
+    private void leave(Conversation gone) {
+        show(firstOther(gone));
+    }
+
+    /**
+     * 面板换成对着 {@code c}(null = 空面板):对话视图连同上一个会话画出来的样子一起清掉,之后的点击、滚轮只落在这一帧真画出来的
+     * 东西上。
+     */
+    private void show(Conversation c) {
+        conv = c;
+        room = null;   // 面板对着她的记录
+        roomView.reset();
+        requestsView.reset();
+        SelectedCompanion.set(c);
+        inputBar = null;
+        savedInput = c == null ? "" : Conversations.instance().draft(c);
+        savedQuote = null;   // 引用是对着原来那个会话里的话,不跟过去
+        savedAttachments = java.util.List.of();
+        chatView.reset();
+        rebuild();
+    }
+
+    private static boolean sameAs(Conversation a, Conversation b) {
+        return a == null ? b == null : b != null && a.id().equals(b.id());
+    }
+
+    /** 面板对着的那一只:背包、用量、目标行、人设、遣散这些同伴专属的东西都落在她身上;空面板是 null。 */
+    private UUID solo() {
+        return conv == null ? null : Conversations.instance().soloOf(conv);
+    }
+
+    /** 抬头上的名字:她的名字。 */
+    private String name() {
+        return conv == null ? null : conv.displayName(NumenRoster.instance()::name);
+    }
+
+    /** 她的大脑;空面板时 null。 */
+    private CompanionView loop() {
+        UUID her = solo();
+        return her == null ? null : ClientCompanions.getOrCreate(her);
+    }
+
+    /**
+     * 左栏列的会话:每帧现取,名册一变它就跟着变。搜索框的字在这一处筛——
+     * 左栏、上下切会话、回车开第一个认的都是这一份。
+     */
+    private List<Conversation> rail() {
+        Conversations convos = Conversations.instance();
+        // 搜索框里有字:只列名字对得上的(不分大小写)
+        String q = railQuery.strip().toLowerCase(java.util.Locale.ROOT);
+        return convos.all().stream()
+                .filter(c -> q.isEmpty()
+                        || c.displayName(NumenRoster.instance()::name).toLowerCase(java.util.Locale.ROOT).contains(q))
+                .toList();
+    }
+
+    // ---- 左栏顶上的搜索框:框的外形与位置归 ChatPage,真输入框摆在它给的矩形里 ----
+
+    /** 搜索框里的字;空 = 不筛。 */
+    private String railQuery = "";
+    /** 搜索框在接字。控件每次重建都跟着重建(真编辑器挂在屏幕的控件表上),这一位把焦点带过去。 */
+    private boolean searchActive;
+    /**
+     * 刚按下的这个键被对话里的卡当成了快捷键(数字选项、开"其他"):它带出来的那个字不进任何输入框。
+     * 照原版创造模式物品栏的做法,下一次按键或松键时清掉。
+     */
+    private boolean ignoreTextInput;
+    private final com.liansishen.numen.api.client.ui.mc.Lwjgl3ifyIme.Session ime =
+        new com.liansishen.numen.api.client.ui.mc.Lwjgl3ifyIme.Session();
+    private final com.liansishen.numen.api.client.ui.widget.UiRoot searchUi = new com.liansishen.numen.api.client.ui.widget.UiRoot();
+    private com.liansishen.numen.api.client.ui.widget.TextField searchField;
+    /** 侧栏给搜索框划的矩形(每帧由 ChatPage 按侧栏的宽算);收起时不可见、不接字。 */
+    private int searchX, searchY, searchW, searchH;
+    private boolean searchVisible;
+
+    /** 搜索框随控件一起重建。 */
+    private void buildSearch() {
+        searchUi.clear();
+        var mc = com.liansishen.numen.api.compat.client.ClientMc.mc();
+        searchUi.setClipboard(ClientMc::clipboard, ClientMc::setClipboard);
+        searchUi.setInputFactory(com.liansishen.numen.api.client.ui.mc.McTextInput.factory());
+        searchField = searchUi.add(new com.liansishen.numen.api.client.ui.widget.TextField(railQuery, v -> railQuery = v)
+                .placeholder(ClientMc.i18n(ModLanguageData.Keys.RAIL_SEARCH)).bare(true));
+        searchField.setBounds(searchX, searchY, searchW, searchH);
+        if (searchActive) searchUi.requestFocus(searchField);
+    }
+
+    private boolean overSearch(double mx, double my) {
+        return searchField != null && searchVisible && mx >= searchX - 13 && mx < searchX + searchW + 4
+                && my >= searchY - 1 && my < searchY + searchH + 1;
+    }
+
+    /** 搜索框交出焦点,输入框接回来(点别处回到写消息)。 */
+    private void blurSearch() {
+        searchActive = false;
+        searchUi.requestFocus(null);
+        if (inputBar != null) inputBar.setFocused(true);
+    }
+
+    private void clearSearch() {
+        railQuery = "";
+        if (searchField != null) searchField.setValue("");
+        blurSearch();
+    }
+
+    @Override
+    public void initGui() {
+        Keyboard.enableRepeatEvents(true);
+        ime.begin();
+        // 输入框的真控件挂到本屏上:只注册事件、不进 renderables,画面归 NumenUI。
+        // 屏幕作用域——关屏时在 removed() 卸掉。
+        // 对话里卡片的输入框(拒绝理由、"其他"回答)接字的这段时间,输入行让出键盘,写完再拿回来
+        chatView.onCardTyping(typing -> {
+            if (inputBar != null) inputBar.setFocused(composerTakesKeys());
+        });
+        // 浮层里的选择框带一个搜索框:它要真输入框的工厂与剪贴板
+        overlayUi.setClipboard(() -> ClientMc.clipboard(), text -> ClientMc.setClipboard(text));
+        overlayUi.setInputFactory(com.liansishen.numen.api.client.ui.mc.McTextInput.factory());
+        // 面板按 Numen 自己的缩放摆:屏幕的宽高换成它的虚拟尺寸,画的时候再整体缩 我们的/游戏的
+        space = com.liansishen.numen.api.client.ui.mc.NumenSpace.now();
+        var frame = space.frame();
+        this.vWidth = frame.virtualW();
+        this.vHeight = frame.virtualH();
+        this.railX = this.left = frame.x();
+        this.top = frame.y();
+        this.panelW = frame.w();
+        this.panelH = frame.h();
+        rebuild();
+    }
+
+    /** 屏幕上的点(游戏的界面像素)换成面板的虚拟单位。 */
+    private double virtual(double screenPx) {
+        return space.virtual(screenPx);
+    }
+
+    /** 面板底不压暗世界、不模糊:打开面板时世界照常看得见。 */
+    @Override
+    public void drawDefaultBackground() {}
+
+    /** Rebuild the widgets for the active tab. */
+    private void rebuild() {
+        if (inputBar != null) {
+            savedInput = inputBar.text();
+            savedQuote = inputBar.quoteState();
+            savedAttachments = inputBar.attachments();
+        }
+        inputBar = null;
+        buildSearch();
+        if (modalCard != null) {   // 淡出中的卡不重建:它只剩画面,控件已交还
+            if (cardBox.shown()) buildCard();
+            return;
+        }
+        buildChatWidgets();
+        if (settings.open()) settings.rebuilt();   // 窗口里的页跟着重搭自己的真输入框
+        if (inputBar != null && !composerTakesKeys()) inputBar.setFocused(false);
+    }
+
+    /** 键盘此刻归不归输入行:搜索框、设置窗口、对话里卡片的输入框在接字时,它让出来。 */
+    private boolean composerTakesKeys() {
+        return !searchActive && !settings.open() && !chatView.cardTyping();
+    }
+
+    /** 配置页(召唤、编辑同伴)的宿主面:发包、落绑定、开选皮肤卡与她的技能页留在屏幕这边。 */
+    private final class SetupHost implements SetupPage.Host {
+        @Override public void onCreate(String name, com.liansishen.numen.api.entity.SummonSetup setup,
+                                       java.util.Map<com.liansishen.numen.api.mind.Slot, String> bindings,
+                                       com.liansishen.numen.api.client.skin.SkinChoices.Pick skin) {
+            // 名字与模式一包发出,服务端在她到达时落下;库绑定与皮肤留在这台电脑上,她到达、她的大脑建起来时落下;
+            // 新同伴经 CompanionListPayload 到达——点它的头像即可开工
+            com.liansishen.numen.api.client.seat.ClientSeats.expect(name, bindings, skin);
+            NumenNetwork.sendToServer(new com.liansishen.numen.api.network.payload.SummonRequestPayload(name, setup));
+            summonOpen = false;
+        }
+
+        @Override public void onCancel() {
+            summonOpen = false;
+        }
+
+        @Override public boolean canChooseMode() {
+            return mayChooseMode();
+        }
+
+        @Override public void openSkins(UUID her) {
+            // 召唤时选定写进草稿;编辑时对着她,选定当场换
+            openCard(her == null ? summonSkinPanel() : skinPanel());
+        }
+
+        /** 保存:只落与开页时不同的项,然后收起这一页。 */
+        @Override public void onSave(UUID her, SetupDraft draft) {
+            CompanionView view = ClientCompanions.getOrCreate(her);
+            for (SetupDraft.Item item : draft.changes()) {
+                if (item.slot() != null) {
+                    view.bind(item.slot(), draft.value(item) == null ? null : draft.value(item).toString());
+                } else if (item == SetupDraft.Item.MODE) {
+                    NumenNetwork.sendToServer(new com.liansishen.numen.api.network.payload.SetGameModePayload(her, (Boolean) draft.value(item)));
+                }
+            }
+            summonOpen = false;
+        }
+
+        @Override public void openSkills(UUID her) {
+            settings.showSkillsOf(her);
+        }
+
+        @Override public String nameOf(UUID her) {
+            return nameFor(her);
+        }
+
+        @Override public boolean creative(UUID her) {
+            NumenRoster.Entry entry = NumenRoster.instance().entry(her);
+            return entry != null && entry.creative();
+        }
+    }
+
+    /** 召唤页上的选皮肤卡:她还不存在,选定写进召唤页的草稿;收卡回到召唤页,草稿原样。 */
+    private final class SummonSkinHost implements SkinPickerPanel.Host {
+        @Override public UUID uuid() { return null; }
+
+        @Override public String name() { return summon.draftName(); }
+
+        @Override public void onClose() {
+            closeCard();
+        }
+
+        @Override public SetupDraft draft() { return summon.draft(); }
+    }
+
+    /**
+     * 让同伴进创造的门,召唤与编辑同伴那一页的模式行看它;与服务端 {@code Companions.mayChooseCreative} 同一判据:有 gamemode 权限
+     * (等级 2,原版已同步到客户端),或主人本人在创造。
+     */
+    private boolean mayChooseMode() {
+        return mc != null && mc.thePlayer != null
+                && (mc.thePlayer.canCommandSenderUseCommand(2, "") || mc.thePlayer.capabilities.isCreativeMode);
+    }
+
+    private SkinPickerPanel skinPanel() {
+        if (skinPanel == null) {
+            skinPanel = new SkinPickerPanel(new SkinHost());
+        }
+        return skinPanel;
+    }
+
+    private SkinPickerPanel summonSkinPanel() {
+        if (summonSkinPanel == null) {
+            summonSkinPanel = new SkinPickerPanel(new SummonSkinHost());
+        }
+        return summonSkinPanel;
+    }
+
+    /** 编辑这一只:资料面板左上角的"改"走这里。 */
+    private void editCompanion(UUID who) {
+        editTarget = who;
+        summon.edit(who);
+        summonOpen = true;
+    }
+
+    /** 模态卡只有一个槽:开哪张都是同一套暗幕、居中、出没、Esc 收卡。 */
+    private void openCard(ModalCard which) {
+        modalCard = which;
+        modalCard.reset();   // 开卡:草稿从当下真相取基线
+        cardBox.show();
+        rebuild();
+    }
+
+    /** 回到上一张卡(从召唤卡开的选皮肤卡收起时):不取新基线,那张卡的草稿原样。 */
+    private void backTo(ModalCard which) {
+        modalCard.release();
+        modalCard = which;
+        rebuild();
+    }
+
+    /** 收卡:卡转进淡出,控件当场交还(重建一次,淡出中的卡不再建控件);淡没了 render 里再拆。 */
+    private void closeCard() {
+        modalCard.release();
+        cardBox.hide();
+        rebuild();
+    }
+
+    /** 开着、接事件的那张卡;淡出中的不算。 */
+    private boolean cardLive() {
+        return modalCard != null && cardBox.shown();
+    }
+
+    /** 札记编辑卡对着哪只、哪一条({@code null} = 新增)。 */
+    private UUID noteOf;
+    private String noteName;
+    private NoteEditPanel noteEditPanel;
+
+    private NoteEditPanel noteEditPanel() {
+        if (noteEditPanel == null) {
+            noteEditPanel = new NoteEditPanel(new NoteHost());
+        }
+        return noteEditPanel;
+    }
+
+    /** 新增或编辑她的一条札记。编辑要先向服务端要这条的全文(索引里没有),答复到了才开卡。 */
+    private void openNote(UUID who, String name) {
+        noteOf = who;
+        noteName = name;
+        if (name == null) {
+            openCard(noteEditPanel());
+            return;
+        }
+        ClientLibraries.askNote(who, name, reply -> {
+            if (reply.ok()) {
+                openCard(noteEditPanel());
+            } else {
+                warn(reply.problem());
+            }
+        });
+    }
+
+    private static void warn(String text) {
+        com.liansishen.numen.api.client.hud.NumenHudToasts.push(
+                com.liansishen.numen.api.client.ui.NumenToasts.Severity.WARN, text);
+    }
+
+    /** 札记编辑卡的宿主面:存与删都发给服务端(谁能动由它判),没办成的原因进 toast;删先过确认卡。 */
+    private final class NoteHost implements NoteEditPanel.Host {
+        @Override public UUID companion() { return noteOf; }
+
+        @Override public String note() { return noteName; }
+
+        @Override public void onSave(String name, String description, String type, String content) {
+            ClientLibraries.saveNote(noteOf, name, description, type, content, reply -> {
+                if (!reply.ok()) warn(reply.problem());
+            });
+            closeCard();
+        }
+
+        @Override public void onDelete(String name) {
+            UUID her = noteOf;
+            closeCard();
+            dismissDialog.open(overlayUi, railX, top, panelW, panelH,
+                    ClientMc.i18n(ModLanguageData.Keys.NOTE_DELETE_TITLE),
+                    ClientMc.i18n(ModLanguageData.Keys.NOTE_DELETE_WARNING),
+                    ClientMc.i18n(ModLanguageData.Keys.GUI_SETTINGS_CANCEL), ClientMc.i18n(ModLanguageData.Keys.NOTE_DELETE),
+                    () -> ClientLibraries.deleteNote(her, name, reply -> {
+                        if (!reply.ok()) warn(reply.problem());
+                    }));
+            rebuild();
+        }
+
+        @Override public void onClose() {
+            closeCard();
+        }
+    }
+
+    /** 定时编辑卡对着哪只、哪一条({@code null} = 新增)。 */
+    private UUID scheduleOf;
+    private ClientLibraries.Schedule scheduleEdited;
+    private ScheduleEditPanel scheduleEditPanel;
+
+    /** 新增或编辑她的一条定时:全部内容都在表里,直接开卡。 */
+    private void openSchedule(UUID who, String id) {
+        scheduleOf = who;
+        scheduleEdited = id == null ? null : ClientLibraries.schedules(who).stream()
+                .filter(s -> s.id().equals(id)).findFirst().orElse(null);
+        if (scheduleEditPanel == null) {
+            scheduleEditPanel = new ScheduleEditPanel(new ScheduleHost());
+        }
+        openCard(scheduleEditPanel);
+    }
+
+    /** 定时编辑卡的宿主面:存与删都发给服务端(谁能动、够不够格由它判),没办成的原因进 toast;删先过确认卡。 */
+    private final class ScheduleHost implements ScheduleEditPanel.Host {
+        @Override public UUID companion() { return scheduleOf; }
+
+        @Override public ClientLibraries.Schedule schedule() { return scheduleEdited; }
+
+        @Override public void onSave(String id, String text, long everyTicks) {
+            ClientLibraries.saveSchedule(scheduleOf, id, text, everyTicks, reply -> {
+                if (!reply.ok()) warn(reply.problem());
+            });
+            closeCard();
+        }
+
+        @Override public void onDelete(String id) {
+            UUID her = scheduleOf;
+            closeCard();
+            dismissDialog.open(overlayUi, railX, top, panelW, panelH,
+                    ClientMc.i18n(ModLanguageData.Keys.SCHEDULE_DELETE_TITLE),
+                    ClientMc.i18n(ModLanguageData.Keys.SCHEDULE_DELETE_WARNING),
+                    ClientMc.i18n(ModLanguageData.Keys.GUI_SETTINGS_CANCEL), ClientMc.i18n(ModLanguageData.Keys.SCHEDULE_DELETE),
+                    () -> ClientLibraries.deleteSchedule(her, id, reply -> {
+                        if (!reply.ok()) warn(reply.problem());
+                    }));
+            rebuild();
+        }
+
+        @Override public void onClose() {
+            closeCard();
+        }
+    }
+
+    private void buildCard() {
+        modalCard.build(modalCardX(), modalCardY(), modalCardW(), modalCardBottom() - modalCardY(),
+                top + panelH - 2);
+    }
+
+    /** 编辑页与它的选皮肤卡对着哪只。 */
+    private UUID editTarget;
+
+    /** 选皮肤卡的宿主面:对着编辑页正在改的那只,关卡。 */
+    private final class SkinHost implements SkinPickerPanel.Host {
+        @Override public UUID uuid() { return editTarget; }
+
+        @Override public String name() {
+            return editTarget == null ? "?" : nameFor(editTarget);
+        }
+
+        @Override public void onClose() {
+            closeCard();
+        }
+    }
+
+    // ---- modal cards(召唤/编辑/分组): 居中卡 + 暗幕,当前 tab 内容照常渲染作背景 ----
+    private int modalCardH() { return modalCard.height(); }
+    private int modalCardW() { return Math.min(modalCard.width(), panelW - 24); }
+    private int modalCardX() { return left + (panelW - modalCardW()) / 2; }
+    private int modalCardY() { return top + Math.max(10, (panelH - modalCardH()) / 2); }
+    private int modalCardBottom() { return modalCardY() + Math.min(modalCardH(), panelH - 20); }
+
+    /** 删除确认:危险操作的最后一道闸——卡外点击吞掉、Esc 取消、删除钮红色。 */
+    private void openDismissConfirm(UUID target) {
+        dismissDialog.open(overlayUi, railX, top, panelW, panelH,
+                ClientMc.i18n("numen.dismiss.title", nameFor(target)),
+                ClientMc.i18n("numen.dismiss.warning"),
+                ClientMc.i18n(ModLanguageData.Keys.GUI_SETTINGS_CANCEL), ClientMc.i18n("numen.dismiss.delete"),
+                () -> {
+                    NumenNetwork.sendToServer(
+                            new com.liansishen.numen.api.network.payload.DismissRequestPayload(target));
+                    if (target.equals(solo())) {   // 走的是当前这只:跳到另一个会话/回空屏
+                        leave(conv);
+                        return;
+                    }
+                    rebuild();
+                });
+        rebuild();
+    }
+
+    /**
+     * 清空她的记忆的确认:对话记录、札记、长期目标都会删掉(并告诉她),确认之后才发给服务端。她正在想事情、死着、外接大脑
+     * 驾驶着的时候服务端不清,这里先把原因说出来,不让主人白点一遍确认。
+     */
+    private void openWipeConfirm(UUID target) {
+        var her = ClientCompanions.getOrCreate(target);
+        String problem = her.clearProblem() != null ? her.clearProblem()
+                : her.status().phase() != null ? ModLanguageData.Keys.LOOP_WIPE_BUSY : null;
+        if (problem != null) {
+            com.liansishen.numen.api.client.hud.NumenHudToasts.push(
+                    com.liansishen.numen.api.client.ui.NumenToasts.Severity.WARN, ClientMc.i18n(problem));
+            return;
+        }
+        dismissDialog.open(overlayUi, railX, top, panelW, panelH,
+                ClientMc.i18n(ModLanguageData.Keys.WIPE_TITLE, nameFor(target)),
+                ClientMc.i18n(ModLanguageData.Keys.WIPE_WARNING),
+                ClientMc.i18n(ModLanguageData.Keys.GUI_SETTINGS_CANCEL), ClientMc.i18n(ModLanguageData.Keys.WIPE_CONFIRM),
+                () -> {
+                    her.requestWipe();
+                    rebuild();
+                });
+        rebuild();
+    }
+
+    /**
+     * 面板对着的那只不在名册上了(她在别处被删了):名册是服务端推来的,这里跟上——开着的卡收掉,
+     * 换到另一个会话(没有就回空面板)。
+     */
+    private void followRoster() {
+        NumenRoster roster = NumenRoster.instance();
+        UUID her = solo();
+        if (her != null && roster.entry(her) == null) {
+            if (cardLive()) closeCard();
+            leave(conv);
+        }
+    }
+
+    /** 面板中间那一块:她的记录、一段聊天、申请页或空面板;配置页推进来时往左退 30% 并淡出,与侧栏一起(原型的 .page.out-l)。 */
+    private void renderCenter(GuiGraphics g, int mouseX, int mouseY) {
+        float away = summonT.at(System.currentTimeMillis());
+        if (away >= 0.99f) return;   // 整页盖住时不再画
+        g.pose().pushPose();
+        g.pose().translate(-0.3f * panelW * away, 0, 0);
+        float before = com.liansishen.numen.api.client.ui.mc.UiAlpha.push(1f - away);
+        if (center() != null) renderChat(g, mouseX, mouseY); else emptyHint(g, mouseX, mouseY);
+        com.liansishen.numen.api.client.ui.mc.UiAlpha.pop(before);
+        g.pose().popPose();
+    }
+
+    /** 设置窗口:盖在此刻这一页上(对话或配置页),不推走它。 */
+    private void renderSettingsWindow(GuiGraphics g, int mouseX, int mouseY, long now) {
+        if (!settings.advance(now)) return;
+        g.pose().pushPose();
+        g.pose().translate(0, 0, Z_LAYER);
+        settings.render(g, mouseX, mouseY, settingsLive() && !overlayOpen());
+        g.pose().popPose();
+    }
+
+    /** 屏幕级浮层(确认卡)在场——屏幕据此屏蔽背景交互。 */
+    private boolean overlayOpen() {
+        return overlayUi.hasOverlay();
+    }
+
+    /** 模态卡在场(含淡出中)——背景(页签/聊天/设置)交互一律屏蔽,侧栏留作逃生口。 */
+    private boolean modalOpen() {
+        return modalCard != null;
+    }
+
+    /** First rail conversation that isn't {@code exclude}, or null if none. */
+    private Conversation firstOther(Conversation exclude) {
+        for (Conversation c : Conversations.instance().all()) {   // 不管搜索框筛成什么样
+            if (!sameAs(c, exclude)) return c;
+        }
+        return null;
+    }
+
+    private String nameFor(UUID u) {
+        for (NumenRoster.Entry e : NumenRoster.instance().entries()) {
+            if (e.uuid().equals(u)) return e.name();
+        }
+        return "?";
+    }
+
+    /** Register a widget for EVENTS only; it's rendered manually (on top of the panel) in {@link
+     *  #render}. */
+
+    // Shadowless text — BlockFrame is flat, and a drop shadow on DARK text over a LIGHT ground makes
+    // the glyph merge with its own shadow ("smudged"). This build's shadowless path ignores the colour
+    // PARAM, so we bake the colour into the text's Style instead.
+    private void txt(GuiGraphics g, IChatComponent c, int x, int y, int color) {
+        Nb.text(g, fontRendererObj, c, x, y, color);
+    }
+
+    /** The FormattedCharSequence must already carry its colour in its Style. */
+
+
+    /**
+     * 中间那一块的输入行:对着她的记录是跟她说话的那一条(麦克风、发送、叫停都有);对着一段自己在里面的聊天是往那段聊天里说的那一条(只有发送);
+     * 申请页、只是看着的聊天、空面板没有输入行。
+     */
+    private void buildChatWidgets() {
+        var chat = facedChat();
+        boolean toHer = room == null && conv != null, toRoom = chat != null && chat.member();
+        if (!toHer && !toRoom) return;
+        var look = toHer
+                ? com.liansishen.numen.api.client.ui.part.Composer.FIELD_ATTACH
+                : com.liansishen.numen.api.client.ui.part.Composer.FIELD;
+        inputBar = toHer
+                ? new com.liansishen.numen.api.client.screen.chat.ChatInputBar(new ChatBarHost(),
+                        java.util.EnumSet.allOf(com.liansishen.numen.api.client.screen.chat.ChatInputBar.Key.class), look)
+                : new com.liansishen.numen.api.client.screen.chat.ChatInputBar(roomView.bar(),
+                        java.util.EnumSet.of(com.liansishen.numen.api.client.screen.chat.ChatInputBar.Key.SEND), look);
+        inputBar.build(page.mainX() + COMPOSER_PAD_X, top + panelH - COMPOSER_PAD_BOTTOM - COMPOSER_H,
+                page.mainW() - COMPOSER_PAD_X * 2, COMPOSER_H);
+        if (!savedInput.isEmpty()) {
+            inputBar.setText(savedInput);
+            savedInput = "";
+        }
+        inputBar.restoreQuote(savedQuote);
+        savedQuote = null;
+        inputBar.restoreAttachments(savedAttachments);
+        savedAttachments = java.util.List.of();
+    }
+
+    /** 输入行的宿主回调面:发言闸门与可按性判据都在屏幕这边。 */
+    private final class ChatBarHost implements com.liansishen.numen.api.client.screen.chat.ChatInputBar.Host {
+        @Override public boolean onSend(String text) { return submitChat(text); }
+
+        @Override public String lastSent() { return chatView.lastOwnText(); }
+
+        @Override public void onMicToggle() { NumenScreen.this.onMicToggle(); }
+
+        @Override public void onAbort() {
+            if (conv != null) Conversations.instance().abort(conv);   // 停止停全体
+        }
+
+        @Override public boolean canAbort() {
+            return conv != null && Conversations.instance().canAbort(conv);
+        }
+
+        @Override public String hint() {
+            if (micNotice != null && micNoticeUntil > System.currentTimeMillis()) return micNotice;
+            String n = NumenScreen.this.name();
+            return ClientMc.i18n("numen.chat.hint", n == null ? "" : n);
+        }
+
+        @Override public CompanionView loop() {
+            return NumenScreen.this.loop();
+        }
+
+        /** 能附图:她的大脑在、且她此刻绑的模型收图;不收图时灰着,悬停说明。 */
+        @Override public Attach attach() {
+            UUID her = solo();
+            if (her == null) return Attach.HIDDEN;
+            var brain = com.liansishen.numen.api.client.seat.ClientSeats.brain(her);
+            if (brain == null) return Attach.HIDDEN;
+            return brain.modelSeesImages() ? Attach.ENABLED : Attach.DISABLED;
+        }
+
+        @Override public java.util.concurrent.CompletableFuture<java.util.List<String>> onSendWithPictures(
+                String text, java.util.List<com.liansishen.numen.api.agent.provider.Picture> pictures) {
+            if (conv == null) {
+                return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("no conversation"));
+            }
+            var sent = Conversations.instance().say(conv, text, pictures);
+            sent.whenComplete((ids, failed) -> {
+                if (failed == null) ClientMc.execute(() -> chatView.pinToBottom());
+            });
+            return sent;
+        }
+
+        @Override public void onAttachRejected(String reason) {
+            showCommandReply(ClientMc.i18n(ModLanguageData.Keys.CHAT_ATTACH_FAILED, reason == null ? "" : reason));
+        }
+
+        /** 只注册事件,不进 renderables——画面归 NumenUI。见 {@code McTextInput}。 */
+
+
+        @Override public void onCommandReply(String reply) {
+            showCommandReply(reply);
+            chatView.pinToBottom();
+        }
+
+        /** /memory:资料面板翻到她的记忆那一组;空面板没有"她",给不了。 */
+        @Override public boolean openPage(com.liansishen.numen.api.client.command.PageCommand.Page which) {
+            return page.showMemory();
+        }
+    }
+
+    /** 斜杠命令回给主人的话,画在输入框上方,几秒后自己消失。 */
+    private java.util.List<String> cmdReply = java.util.List.of();
+    private long cmdReplyUntil;
+
+    private void showCommandReply(String reply) {
+        if (reply == null || reply.isBlank()) {
+            cmdReply = java.util.List.of();
+            cmdReplyUntil = 0;
+            return;
+        }
+        cmdReply = java.util.List.of(reply.split("\n"));
+        // 行数越多给的时间越长——一屏技能清单三秒看不完。
+        cmdReplyUntil = System.currentTimeMillis() + 4000L + cmdReply.size() * 600L;
+    }
+
+    /** 正常的输入框占位文案("说点什么…, {name}");麦克风状态提示消失后用它复位。 */
+    /** 麦克风按钮:点击开录/再点停;转写文本(批量结尾一次、流式边说边刷)落进输入框。 */
+    private void onMicToggle() {
+        com.liansishen.numen.api.client.stt.VoiceInputController.toggle(
+                s -> {},
+                text -> { if (inputBar != null) inputBar.setText(text); },
+                // 状态提示(未配置/无麦克风/失败)落在输入框的占位文案上——眼睛正看的
+                // 地方,醒目却不写进真实输入(输入行每帧现取 hint());框里已有文字时
+                // 占位不显示,由渲染里的底部一行兜底。
+                status -> {
+                    micNotice = status;
+                    micNoticeUntil = System.currentTimeMillis() + 4000;
+                });
+        // 录音中图标换成停止方块——同一颗键,两种含义都一眼可读。
+        if (inputBar != null) {
+            inputBar.setRecording(com.liansishen.numen.api.client.stt.VoiceInputController.isActive());
+        }
+    }
+
+    /** 开设置窗口:盖在此刻这一页上,这一页不动。 */
+    private void openSettingsWindow() {
+        settings.show();
+    }
+
+    /** 设置窗口此刻接输入:开着,上面没盖着卡。它是模态的——它接输入时,下面的页一概不接。 */
+    private boolean settingsLive() {
+        return settings.open() && !modalOpen();
+    }
+
+    /** 右键菜单(消息、左栏的行共用一个):挂在指针处,右边放不下就往左长。 */
+    private PopupMenu contextMenu;
+
+    private void openContextMenu(java.util.List<PopupMenu.Item> items, double mx, double my) {
+        if (contextMenu == null) contextMenu = new PopupMenu(fontRendererObj);
+        contextMenu.open(overlayUi, items, (int) mx, (int) my, mx + 120 < railX + panelW);
+    }
+
+    /**
+     * 她的一项设置的那几样,贴着资料面板上那一行的下边开出来、和那一行一样宽:此刻挑的那一样带勾,点哪样就请服务端记哪样
+     * (记在名册里,随后推来的名册里就是新挑的)。
+     */
+    private void openOptionMenu(UUID her, String optionId, int x, int y) {
+        NumenRoster.Entry entry = NumenRoster.instance().entry(her);
+        var option = NumenRoster.instance().options().stream().filter(o -> o.id().equals(optionId)).findFirst().orElse(null);
+        if (entry == null || option == null) return;
+        String picked = entry.options().get(optionId);
+        java.util.List<PopupMenu.Item> items = new java.util.ArrayList<>();
+        for (var choice : option.choices()) {
+            items.add(PopupMenu.Item.choice(ClientMc.i18n(choice.nameKey()), choice.id().equals(picked),
+                    () -> com.liansishen.numen.api.network.NumenNetwork.sendToServer(
+                            new com.liansishen.numen.api.network.payload.SetCompanionOptionPayload(her, optionId, choice.id()))));
+        }
+        if (contextMenu == null) contextMenu = new PopupMenu(fontRendererObj);
+        contextMenu.open(overlayUi, items, x, y + 2, true, com.liansishen.numen.api.client.ui.part.ProfilePane.ROW_W);
+    }
+
+    /** 按左栏的顺序切到上一个或下一个会话,到头绕回去。 */
+    private void stepConversation(int dir) {
+        List<Conversation> items = rail();
+        if (items.isEmpty()) return;
+        int at = -1;
+        for (int i = 0; i < items.size(); i++) if (sameAs(items.get(i), conv)) { at = i; break; }
+        switchTo(items.get(Math.floorMod(at + dir, items.size())));
+    }
+
+    /** 召唤页:每次开都是新的一页(名字空着,配置都是默认)。 */
+    private void openSummon() {
+        summon.reset();
+        summonOpen = true;
+    }
+
+    /** 配置页(召唤、编辑)此刻接不接输入:开着,且上面没盖着设置窗口。 */
+    private boolean setupLive() {
+        return summonOpen && !settings.open();
+    }
+
+    @Override
+    public void updateScreen() {
+        if (inputBar != null) {
+            inputBar.tick();
+        }
+    }
+
+    /**
+     * 说出去——和快捷对话、桥接同一个入口({@link com.liansishen.numen.api.NumenGateway#emit})。
+     * 这里不查端点:话一律进收件箱,内核要开 run 时发现没绑模型就停在 BLOCKED,原因画在输入行上面,
+     * 绑好了排着的话自己接着走。外脑驱动时话由外脑经 get_events 取走。斜杠命令到不了这儿——输入行在本地跑完了。
+     *
+     * @return 送出去了;她的大脑没接上就没有,字留在输入行里
+     */
+    private boolean submitChat(String text) {
+        if (text == null || text.isBlank()) return false;
+        if (!Conversations.instance().say(conv, text)) {
+            // 她的大脑此刻没接上:字留在输入行里,说一句话在输入行上面(和斜杠命令的回话同一处)
+            showCommandReply(ClientMc.i18n(ModLanguageData.Keys.CHAT_BRAIN_DETACHED, name()));
+            return false;
+        }
+        chatView.pinToBottom();
+        return true;
+    }
+
+    // ---- input ----
+
+    private boolean onKeyPressed(int keyCode, int modifiers) {
+        keyCode = com.liansishen.numen.api.client.ui.KeyCodes.canonical(keyCode);   // 小键盘回车并成回车
+        int k = keyCode;
+        ignoreTextInput = false;
+        if (overlayOpen()) {   // 确认卡在场:Esc = 取消(UiRoot 浮层通道保证),其余键不下传
+            // 浮层里的真输入框(选择框的搜索)挂在屏幕的控件表上:浮层还开着就不重建,不然它的输入框跟着没了
+            boolean handled = overlayUi.keyPressed(keyCode, modifiers);
+            if (!overlayOpen()) rebuild();
+            return handled;
+        }
+        if (center() == chatView && chatView.closeOverlay()) {
+            ignoreTextInput = true;
+            return true;   // 对话里放大看的那张图:Esc 收起
+        }
+        if (settingsLive()) {   // 设置窗口:Esc 先在窗口里退一步,没得退了关窗口;别的键给它,它不要的落到屏幕上的真输入框
+            if (k == 256) {
+                if (!settings.back()) settings.hide();
+                return true;
+            }
+            return settings.keyPressed(keyCode, modifiers);
+        }
+        if (searchActive && searchField != null && !modalOpen()) {
+            if (k == 256) {   // Esc:清空、交回输入框
+                clearSearch();
+                return true;
+            }
+            if (k == com.liansishen.numen.api.client.ui.KeyCodes.ENTER) {   // 回车:开第一个对得上的
+                List<Conversation> hits = rail();
+                if (!hits.isEmpty()) switchTo(hits.get(0));
+                clearSearch();
+                return true;
+            }
+            // 编辑键:这里不接的,落到屏幕上的真输入框
+            return searchUi.keyPressed(keyCode, modifiers);
+        }
+        if (modalOpen()) {
+            if (!cardLive()) {
+                ignoreTextInput = true;
+                return true;   // 淡出那几帧:键一概不接,免得 Esc 落到面板上把它整个关了
+            }
+            if (modalCard.keyPressed(keyCode, modifiers)) return true;   // Tab/回车/Esc 归卡(Esc 收卡,不关面板)
+            return false;
+        }
+        if (setupLive()) {   // 配置页开着:键整个归它(Esc 收菜单、再退这一页)
+            return summon.keyPressed(keyCode, modifiers);
+        }
+        // Alt+↑/↓、Ctrl+Tab / Ctrl+Shift+Tab:切到上一个、下一个会话(Telegram 桌面版的键)
+        boolean altArrow = com.liansishen.numen.api.client.ui.KeyCodes.alt(modifiers)
+                && (k == com.liansishen.numen.api.client.ui.KeyCodes.UP || k == com.liansishen.numen.api.client.ui.KeyCodes.DOWN);
+        boolean ctrlTab = com.liansishen.numen.api.client.ui.KeyCodes.ctrl(modifiers) && k == com.liansishen.numen.api.client.ui.KeyCodes.TAB;
+        if ((altArrow || ctrlTab) && conv != null) {
+            boolean back = k == com.liansishen.numen.api.client.ui.KeyCodes.UP
+                    || (ctrlTab && com.liansishen.numen.api.client.ui.KeyCodes.shift(modifiers));
+            stepConversation(back ? -1 : 1);
+            return true;
+        }
+        boolean cardWasTyping = chatView.cardTyping();
+        if (center() == chatView
+                && chatView.cardKey(keyCode, modifiers, inputBar == null || inputBar.text().isEmpty())) {
+            // 对话里的卡:写理由/"其他"的输入、提问的数字键与 Esc。卡没在接字时吃掉的键是它的快捷键,这个键的字不再往输入行里落
+            ignoreTextInput = !cardWasTyping;
+            return true;
+        }
+        if (inputBar != null && inputBar.keyPressed(keyCode, modifiers)) {
+            return true;
+        }
+        return false;
+    }
+
+
+    private boolean onCharTyped(char ch) {
+        if (ignoreTextInput) {
+            return false;
+        }
+        if (overlayOpen()) {   // 浮层在场:字只给它(选择框的搜索框),背景上的输入行不接
+            return overlayUi.charTyped(ch);
+        }
+        if (settingsLive()) {
+            return settings.charTyped(ch);
+        }
+        if (searchActive && searchField != null && !modalOpen()) {
+            return searchUi.charTyped(ch);
+        }
+        if (setupLive() && !modalOpen()) {
+            summon.charTyped(ch);
+            return true;
+        }
+        if (center() == chatView && !modalOpen() && chatView.cardChar(ch)) {
+            return true;
+        }
+        if (!modalOpen() && inputBar != null && inputBar.charTyped(ch)) {
+            return true;
+        }
+        if (cardLive() && modalCard.charTyped(ch)) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean onMouseClicked(double mouseX, double mouseY, int button) {
+        // 崩溃护栏:点击处理出错按"未消费"降级,面板还能继续用
+        double vx = virtual(mouseX), vy = virtual(mouseY);
+        return com.liansishen.numen.api.client.ui.SafeUi.click("panel-click",
+                () -> mouseClickedInner(vx, vy, button));
+    }
+
+    private boolean mouseClickedInner(double mouseX, double mouseY, int button) {
+        if (overlayOpen()) {   // 确认卡:卡上按钮生效,卡外点击一律吞掉(危险操作不给误触留门)
+            boolean handled = overlayUi.mouseClicked(mouseX, mouseY, button);
+            if (!overlayOpen()) rebuild();   // 卡关了(取消/确认):背景 widget 复位
+            return handled;
+        }
+        if (settingsLive()) {
+            // 设置窗口:点击都归它(点在它外面是关);它不要的只放行控件通道(页里的真输入框)
+            return settings.mouseClicked(mouseX, mouseY, button);
+        }
+        if (setupLive() && !modalOpen()) {   // 配置页开着:整页接点击,滑进来的路上点击不算
+            if (button == 0 && summonT.at(System.currentTimeMillis()) > 0.99f) summon.mouseClicked(mouseX, mouseY, button);
+            return true;
+        }
+        if (button == 0) {
+            // Summon dropdowns get first pick (their open lists overlay the panel).
+            // 遮挡关系:先路由"正展开"的那一个——下排下拉向上翻时,展开列表盖住
+            // 上排的折叠框,固定顺序会让上排先吞掉点击。
+            if (cardLive() && modalCard.mouseClicked(mouseX, mouseY, button)) {
+                return true;
+            }
+            if (!modalOpen() && overSearch(mouseX, mouseY)) {   // 搜索框:接字,输入框交出焦点
+                searchActive = true;
+                searchUi.mouseClicked(mouseX, mouseY, button);
+                if (inputBar != null) inputBar.setFocused(false);
+                return true;
+            }
+            if (searchActive) blurSearch();   // 点在别处:搜索框交回焦点,这一下照常往下走
+            if (!modalOpen() && overEmptyButton(mouseX, mouseY)) {   // 空面板的召唤钮
+                openSummon();
+                return true;
+            }
+            if (!modalOpen() && !overlayOpen() && pageLive() && page.mouseClicked(mouseX, mouseY, button)) {
+                return true;   // 会话列、名字胶囊、资料面板
+            }
+            if (modalOpen()) {
+                // 召唤模态:页签/聊天/设置全在暗幕之下,只放行 widget 通道(卡上控件);
+                // 侧栏的 +/头像在上面已处理(保留为模态的逃生口)。
+                return false;
+            }
+            if (inputBar != null
+                    && inputBar.mouseClicked(mouseX, mouseY, button)) {
+                chatView.cardBlur();   // 点了输入行:键盘回到它这里,卡里的输入框收起
+                return true;
+            }
+            if (center() != null && center().mouseClicked(mouseX, mouseY)) return true;
+        }
+        return false;
+    }
+
+    private boolean onMouseDragged(double screenX, double screenY, int button, double screenDx, double screenDy) {
+        double mx = virtual(screenX), my = virtual(screenY), dx = virtual(screenDx), dy = virtual(screenDy);
+        if (settingsLive()) {   // 设置窗口里的滑条、正文拖选
+            return settings.mouseDragged(mx, my, dx, dy);
+        }
+        if (!modalOpen() && !overlayOpen() && center() != null && center().mouseDragged(mx, my)) {
+            return true;   // 拖对话流的滑块
+        }
+        return false;
+    }
+
+    private boolean onMouseReleased(double screenX, double screenY, int button) {
+        double mx = virtual(screenX), my = virtual(screenY);
+        if (settingsLive()) {
+            return settings.mouseReleased(mx, my, button);
+        }
+        if (center() != null && center().mouseReleased()) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean onMouseScrolled(double screenX, double screenY, double sx, double sy) {
+        double mx = virtual(screenX), my = virtual(screenY);
+        // 浮层在场:滚轮归它(多选卡翻行),背景(侧栏名册/设置列表)不响应。
+        if (overlayOpen()) {
+            return overlayUi.mouseScrolled(mx, my, sy);
+        }
+        // 打开着的下拉列表优先吃滚轮(列表被面板截断时滚动余下的行)。
+        if (sy != 0) {
+            if (cardLive() && modalCard.mouseScrolled(mx, my, sy)) return true;
+        }
+        if (modalOpen()) return false;   // 编辑模态:背景(侧栏/聊天/设置)不响应滚轮
+        if (settings.open()) return sy != 0 && settings.mouseScrolled(mx, my, sy);   // 设置窗口:滚轮归它
+        if (setupLive()) return summon.mouseScrolled(sy);
+        if (sy != 0 && !modalOpen() && pageLive() && page.mouseScrolled(mx, my, sy)) return true;
+        if (sy != 0) {
+            return center() != null && center().mouseScrolled(sy);
+        }
+        return false;
+    }
+
+    // ---- render ----
+
+    @Override
+    public void drawScreen(int mouseX, int mouseY, float partial) {
+        if (space == null) return;
+        GuiGraphics g = new GuiGraphics();
+        // 崩溃护栏:面板渲染的任何异常都不许带走游戏——降级成一行红字
+        int vx = (int) Math.floor(virtual(mouseX)), vy = (int) Math.floor(virtual(mouseY));
+        space.enter(g);   // 面板自己的缩放:之后画的一切都是虚拟单位
+        panelLayer.begin(g);
+        g.pose().pushPose();   // renderInner 为分层把深度一路往前推,画完把干净的位姿还给后画的(通知卡、别的模组)
+        boolean drawn = false;
+        try {
+            drawn = com.liansishen.numen.api.client.ui.SafeUi.run("panel-render",
+                    () -> renderInner(g, vx, vy, partial));
+        } finally {
+            g.pose().popPose();
+            // 面板开合不带过渡(原型的 #panel 一开就在、一关就没),这里乘的只是面板自己那一档不透明度
+            if (drawn) {
+                panelLayer.end(g, railX, top, panelW, panelH, PageKit.PANEL_R, PageKit.panelOpacity(palette()));
+            } else {
+                panelLayer.cancel(g);
+            }
+            space.exit(g);
+        }
+        if (!drawn) {
+            g.drawString(fontRendererObj, ClientMc.i18n(ModLanguageData.Keys.SCREEN_RENDER_FAILED),
+                    10, 10, 0xFFFF6B6B, true);
+            return;
+        }
+        drawTip(g);
+    }
+
+    /** 悬停提示(样子见 {@link HoverTip})画在面板那一层之外、同一套缩放里,所以能伸出面板:停了一会儿才出,扫过去不闪。 */
+    private void drawTip(GuiGraphics g) {
+        if (pendingTip != null && !overlayOpen()) {
+            String key = pendingTip.toString();
+            long now = System.currentTimeMillis();
+            if (!key.equals(tipKey)) {
+                tipKey = key;
+                // 上一条提示刚消失不久 = 指针是从它挪过来的:不再等
+                tipSince = now - tipLastShownMs <= TIP_SKIP_MS ? now - TIP_DELAY_MS : now;
+            }
+            if (now - tipSince >= TIP_DELAY_MS) {
+                space.enter(g);
+                g.pose().translate(0, 0, Z_LAYER * 4);   // 压在面板与它上面的层之上
+                HoverTip.draw(g, new com.liansishen.numen.api.client.ui.mc.McDrawSurface(g, fontRendererObj),
+                        com.liansishen.numen.api.client.screen.settings.HostThemeColors.current(), fontRendererObj, pendingTip,
+                        pendingTipX, pendingTipY, this.vWidth, this.vHeight);
+                space.exit(g);
+                tipLastShownMs = now;
+            }
+        } else {
+            tipKey = null;
+        }
+    }
+
+    private void renderInner(GuiGraphics g, int mouseX, int mouseY, float partial) {
+        pendingTip = null;   // recollected each frame by the section renderers
+        followRoster();      // 这一帧画的得是名册上还有的
+        // 对着的那段聊天没了(被移出、群解散、联系人撤了):回到她的记录。列表还没取回来时不算没了
+        var contacts = com.liansishen.numen.api.client.seat.ClientSeats.contacts();
+        if (room != null && !com.liansishen.numen.api.client.screen.chat.ChatPage.REQUESTS.equals(room)
+                && (contacts == null || (contacts.chatsLoaded() && contacts.chat(room).isEmpty()))) {
+            faceRoom(null);
+        }
+
+        long frameNow = System.currentTimeMillis();
+        // 面板的底:一整块实色,所有页都画在它上面
+        PageKit.pageBody(new com.liansishen.numen.api.client.ui.mc.McDrawSurface(g, fontRendererObj), palette(), railX, top, panelW, panelH);
+        // 会话列、资料面板:聊天页的外壳(对话与输入行随后画在它留出来的那一块里)
+        summonT.to(summonOpen ? 1f : 0f, com.liansishen.numen.api.client.data.ClientPrefs.motion(com.liansishen.numen.api.client.ui.Ease.T3), frameNow);
+        float away = summonT.at(frameNow);
+        page.renderBase(g, railX, top, panelW, panelH, mouseX, mouseY, frameNow, away);
+
+        UUID her = solo();
+        int headerLimit = left + panelW - PAD;
+        if (searchVisible && searchField != null) {
+            searchUi.render(new com.liansishen.numen.api.client.ui.mc.McDrawSurface(g, fontRendererObj),
+                    com.liansishen.numen.api.client.screen.settings.HostThemeColors.current(),
+                    mouseX, mouseY, System.currentTimeMillis());
+        }
+        renderCenter(g, mouseX, mouseY);
+        float summonShown = summonT.at(frameNow);
+        if (summonShown > 0.001f) {
+            // 召唤页整页从右边推进来,裁在面板里
+            int dx = Math.round((1f - summonShown) * panelW);
+            com.liansishen.numen.api.client.ui.mc.Scissors.enable(g, left, top, left + panelW, top + panelH);
+            g.pose().pushPose();
+            g.pose().translate(dx, 0, Z_LAYER);
+            boolean live = setupLive() && !modalOpen() && !overlayOpen();
+            summon.render(g, left, top, panelW, panelH, live ? mouseX - dx : -10000, mouseY, frameNow);
+            g.pose().popPose();
+            g.disableScissor();
+            String said = live ? summon.tipAt(mouseX - dx, mouseY) : null;
+            if (said != null) tip(java.util.List.of(McText.literal(said)), mouseX, mouseY);
+        }
+        renderSettingsWindow(g, mouseX, mouseY, frameNow);
+        g.pose().translate(0, 0, Z_LAYER);   // 之后画的一切(模态卡、菜单、确认卡)都在盖着的页之上
+        if (modalCard != null) {
+            // 模态卡:暗幕 + 居中卡(与确认卡同一个 DialogBox),卡里的东西(含脸)由卡自己画,
+            // 跟着卡的不透明度一起淡。
+            long now = System.currentTimeMillis();
+            if (!cardBox.advance(now)) {   // 淡没了:这才拆,背景的控件接着建回来
+                modalCard = null;
+                rebuild();
+            } else {
+                var s = new com.liansishen.numen.api.client.ui.mc.McDrawSurface(g, fontRendererObj);
+                var c = com.liansishen.numen.api.client.screen.settings.HostThemeColors.current();
+                // 卡按此刻的高度重新居中,控件跟着挪
+                modalCard.place(modalCardY(), modalCardBottom() - modalCardY());
+                cardBox.paint(s, c, railX, top, panelW, panelH,
+                        modalCardX(), modalCardY(), modalCardW(), modalCardBottom() - modalCardY());
+                boolean live = cardBox.shown();
+                int mx = live ? mouseX : Integer.MIN_VALUE, my = live ? mouseY : Integer.MIN_VALUE;
+                modalCard.render(s, c, mx, my, now, cardBox.card());
+            }
+        }
+
+
+        // Summon warn — shown only when 创建 was clicked and something is missing
+        // (error at the action, never ambient text). Takes the hint line's spot.
+
+        // 屏幕级浮层(菜单、确认卡,连同刚收起还在淡出的):压在一切之上,tooltip 之前。
+        var top0 = new com.liansishen.numen.api.client.ui.mc.McDrawSurface(g, fontRendererObj);
+        overlayUi.render(top0, com.liansishen.numen.api.client.screen.settings.HostThemeColors.current(),
+                mouseX, mouseY, System.currentTimeMillis());
+        PageKit.panelOutline(top0, palette(), railX, top, panelW, panelH);
+    }
+
+    /**
+     * 左栏这一行此刻该说她在干什么(Telegram 列表里的"正在输入…"):她在想、在干活、在整理记忆;都没有是 null。
+     */
+    private String activityOf(Conversation c, long now) {
+        StatusLine s = headerStatus(Conversations.instance().soloOf(c), now);
+        return s != null && s.active() ? s.text() : null;
+    }
+
+    /**
+     * 空面板(一只同伴都没有):正中一句话,下面一颗强调色的召唤钮——Telegram 空列表那颗"新消息"。
+     * 有了同伴以后召唤只留在 ☰ 菜单里,不常驻占地方。
+     */
+    private void emptyHint(GuiGraphics g, int mouseX, int mouseY) {
+        IChatComponent msg = McText.translatable("numen.empty.no_companions");
+        int cx = page.mainX() + page.mainW() / 2;
+        txt(g, msg, cx - fontRendererObj.getStringWidth(msg.getUnformattedText()) / 2, emptyButtonY() - 16, TXT_MUTED);
+        boolean hot = !modalOpen() && !overlayOpen() && overEmptyButton(mouseX, mouseY);
+        int bx = emptyButtonX(), by = emptyButtonY(), bw = emptyButtonW();
+        g.fill(bx, by, bx + bw, by + EMPTY_BTN_H, hot ? UiTheme.mix(CTA, 0xFFFFFFFF, 0.15f) : CTA);
+        String label = ClientMc.i18n("numen.summon.title");
+        txt(g, McText.literal(label), bx + (bw - fontRendererObj.getStringWidth(label)) / 2, NumenStyle.textTop(by, EMPTY_BTN_H), ON_CTA);
+    }
+
+    private static final int EMPTY_BTN_H = 18;
+
+    private int emptyButtonW() {
+        return fontRendererObj.getStringWidth(ClientMc.i18n("numen.summon.title")) + 24;
+    }
+
+    private int emptyButtonX() {
+        return page.mainX() + (page.mainW() - emptyButtonW()) / 2;
+    }
+
+    private int emptyButtonY() {
+        return top + HEADER_H + (panelH - HEADER_H) / 2;
+    }
+
+    private boolean overEmptyButton(double mx, double my) {
+        return center() == null && mx >= emptyButtonX() && mx < emptyButtonX() + emptyButtonW()
+                && my >= emptyButtonY() && my < emptyButtonY() + EMPTY_BTN_H;
+    }
+
+    // ---- chat transcript + plan ----
+
+    private void tip(List<IChatComponent> lines, int x, int y) {
+        pendingTip = lines;
+        pendingTipX = x;
+        pendingTipY = y;
+    }
+
+
+    /**
+     * 输入行此刻占多高:平时一行,上面长出引用栏(或"说一句再拒绝"的提示栏)时连它一起——正文往上让,不压在对话流上。
+     */
+    private int inputH() {
+        return inputBar == null ? INPUT_H : inputBar.height();
+    }
+
+    /**
+     * 对话与输入行,画在聊天页留出来的中间那一块里:对话铺满它(顶上给名字胶囊让出一截),底下是输入区;
+     * 输入框上方那一行只给一时的提示(整理记忆的进度、没绑模型的原因、命令的回话、麦克风提示),平时不占地方。
+     */
+    private void renderChat(GuiGraphics g, int mouseX, int mouseY) {
+        // 她的状态那一行(整理、没绑模型、外接大脑)只在对着她的记录时有
+        CompanionView lp = room == null ? loop() : null;
+        long now = System.currentTimeMillis();
+        float dt = lastPinFrameMs == 0 ? 0.016f : Math.min(0.1f, (now - lastPinFrameMs) / 1000f);
+        lastPinFrameMs = now;
+        int mainX = page.mainX(), mainW = page.mainW();
+        int composerY = top + panelH - COMPOSER_PAD_BOTTOM - COMPOSER_H;
+        int inputTop = composerY - (inputH() - COMPOSER_H);
+        int dockY = inputTop - STATUS_H;
+        boolean compacting = lp != null && lp.status().phase() == com.liansishen.numen.api.agent.loop.Phase.COMPACT;
+        boolean blocked = lp != null && lp.status().hold() == com.liansishen.numen.api.agent.loop.Hold.BLOCKED
+                && lp.status().holdReason() != null;
+        boolean external = lp != null && lp.status().hold() == com.liansishen.numen.api.agent.loop.Hold.EXTERNAL;
+        boolean cmdLive = cmdReplyUntil > System.currentTimeMillis() && !cmdReply.isEmpty();
+        boolean noticeLive = micNotice != null && micNoticeUntil > System.currentTimeMillis();
+        if (!noticeLive && micNoticeUntil != 0) {   // 过期一次性复位(占位文案由输入行现取)
+            micNoticeUntil = 0;
+            micNotice = null;
+        }
+        boolean noticeLine = noticeLive && inputBar != null && !inputBar.text().isEmpty();
+        boolean dock = compacting || blocked || external || cmdLive || noticeLine;
+        dockShown = com.liansishen.numen.api.client.ui.Anim.approach(dockShown, dock ? STATUS_H : 0f, 18f, dt);
+        // 申请页没有输入区,铺到面板底;别的都在输入区上面收住
+        boolean composerRow = !com.liansishen.numen.api.client.screen.chat.ChatPage.REQUESTS.equals(room);
+        int bodyBottom = composerRow ? inputTop - 5 - Math.round(dockShown) : top + panelH - 4;
+        int textX = mainX + COMPOSER_PAD_X + 3;
+
+        // 对话铺满中间那一块,顶上 PILL_ROOM 是名字胶囊下面的留白(对话从那里往上滚进渐隐里)
+        center().scrollbarRight(mainX + mainW - 3);
+        center().render(g, mainX + 8, top, mainW - 16, bodyBottom - top, mouseX, mouseY, PILL_ROOM);
+
+        // 框里已有文字时占位不显示,这条兜底行接管(用醒目的 FAIL 色)
+        if (noticeLine) {
+            txt(g, McText.literal(micNotice), textX, dockY, FAIL);
+        }
+        // 没绑模型/没填 key:她停在 BLOCKED,原因一直挂在输入行上面,绑好了自己消失
+        if (blocked && !compacting) {
+            txt(g, McText.literal(com.liansishen.numen.api.client.agent.CauseWords.text(lp.status().holdReason())),
+                    textX, dockY, FAIL);
+        }
+        // 外接大脑握着驾驶席:她自己不开轮,主人得知道话是谁在回
+        if (external && !blocked && !compacting && !cmdLive && !noticeLine) {
+            txt(g, McText.literal(ClientMc.i18n("numen.brain.driving")), textX, dockY, TXT_MUTED);
+        }
+        // 整理记忆:一条随摘要流回来的字数逼近满格的进度条。摘要多长事先不知道,所以它
+        // 报的是"还在动",不是"完成了百分之几"——永远差一点,收尾时整条消失。
+        if (compacting) {
+            double p = lp.status().compactProgress();
+            int bw = mainW - COMPOSER_PAD_X * 2;
+            int by = inputTop - 10;
+            txt(g, McText.literal(ClientMc.i18n(ModLanguageData.Keys.LOOP_COMPACT_PROGRESS, Math.round(p * 100))),
+                    textX, by - 11, TXT_MUTED);
+            g.fill(mainX + COMPOSER_PAD_X, by, mainX + COMPOSER_PAD_X + bw, by + 3, FIELD);
+            g.fill(mainX + COMPOSER_PAD_X, by, mainX + COMPOSER_PAD_X + (int) Math.round(bw * p), by + 3, ACCENT);
+        } else if (cmdLive) {
+            int ly = dockY;
+            for (int i = cmdReply.size() - 1; i >= 0 && ly > top + PILL_ROOM; i--, ly -= 10) {
+                txt(g, McText.literal(cmdReply.get(i)), textX, ly, TXT_MUTED);
+            }
+        }
+
+        // 输入区顶上一道发丝线,跟着输入行的顶走(引用栏、附件条长出来时一起往上让);
+        // 输入行(NumenUI)贴在对话那一块里,宽随侧栏与资料面板伸缩
+        var surface = new com.liansishen.numen.api.client.ui.mc.McDrawSurface(g, fontRendererObj);
+        float hp = 1f / com.liansishen.numen.api.client.ui.mc.VectorTextures.unit();
+        if (composerRow) {
+            surface.roundRect(mainX, inputTop - 5 - hp, mainW, hp, 0f, palette().hair(), 0, 0f);
+        }
+        var watched = facedChat();
+        if (watched != null && !watched.member()) {
+            // 只是看着的聊天:输入行的位置上一句话说明为什么只能看
+            var two = watched.members();
+            String note = com.liansishen.numen.api.client.ui.TextClip.fit(surface, ClientMc.i18n(ModLanguageData.Keys.CONTACTS_READ_ONLY,
+                    com.liansishen.numen.api.client.screen.chat.ContactLook.name(two.get(0)),
+                    com.liansishen.numen.api.client.screen.chat.ContactLook.name(two.get(two.size() - 1))), mainW - 40);
+            int nx = mainX + (mainW - 9 - 5 - surface.textWidth(note)) / 2;
+            surface.drawIcon("eye", nx, composerY + (COMPOSER_H - 9) / 2f, 9, palette().text3());
+            surface.drawText(note, nx + 9 + 5, NumenStyle.textTop(composerY, COMPOSER_H), palette().text3(), false);
+        }
+        if (inputBar != null) {
+            inputBar.place(mainX + COMPOSER_PAD_X, composerY, mainW - COMPOSER_PAD_X * 2, COMPOSER_H);
+            inputBar.render(g, mouseX, mouseY, System.currentTimeMillis(),
+                    com.liansishen.numen.api.client.screen.settings.HostThemeColors.current());
+            String tip = inputBar.tooltipAt(mouseX, mouseY);
+            if (tip != null) {
+                pendingTip = java.util.List.of(McText.literal(tip));
+                pendingTipX = mouseX;
+                pendingTipY = mouseY;
+            }
+        }
+        page.renderPill(g, mouseX, mouseY, now);
+        page.hover(mouseX, mouseY);
+    }
+
+
+    @Override
+    protected void keyTyped(char typedChar, int lwjglKey) {
+        if (lwjglKey == 0) {
+            if (ignoreTextInput) {
+                ignoreTextInput = false;
+                return;
+            }
+            if (typedChar >= 32 && typedChar != 127) {
+                onCharTyped(typedChar);
+            }
+            return;
+        }
+        ignoreTextInput = false;
+        int glfwKey = LwjglKeyMap.canonicalFromLwjgl(lwjglKey);
+        int mods = LwjglKeyMap.currentModifiers();
+        if (onKeyPressed(glfwKey, mods)) {
+            return;
+        }
+        if (glfwKey == KeyCodes.ESCAPE) {
+            if (this.mc != null) {
+                this.mc.displayGuiScreen(null);
+                this.mc.setIngameFocus();
+            }
+            return;
+        }
+        if (!ime.isActive() && !KeyCodes.ctrl(mods) && !KeyCodes.alt(mods) && typedChar >= 32 && typedChar != 127) {
+            onCharTyped(typedChar);
+        }
+    }
+
+    @Override
+    protected void mouseClicked(int mouseX, int mouseY, int button) {
+        if (space == null) return;
+        lastDragX = mouseX;
+        lastDragY = mouseY;
+        dragging = true;
+        onMouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    protected void mouseClickMove(int mouseX, int mouseY, int clickedButton, long timeSinceLastClick) {
+        if (space == null || !dragging) return;
+        double dx = mouseX - lastDragX;
+        double dy = mouseY - lastDragY;
+        lastDragX = mouseX;
+        lastDragY = mouseY;
+        onMouseDragged(mouseX, mouseY, clickedButton, dx, dy);
+    }
+
+    @Override
+    protected void mouseMovedOrUp(int mouseX, int mouseY, int state) {
+        if (state >= 0) {
+            dragging = false;
+            if (space != null) {
+                onMouseReleased(mouseX, mouseY, state);
+            }
+        }
+        super.mouseMovedOrUp(mouseX, mouseY, state);
+    }
+
+    @Override
+    public void handleMouseInput() {
+        super.handleMouseInput();
+        int wheel = Mouse.getEventDWheel();
+        if (wheel != 0 && this.mc != null && this.mc.displayWidth > 0 && this.mc.displayHeight > 0 && space != null) {
+            int mx = Mouse.getEventX() * this.width / this.mc.displayWidth;
+            int my = this.height - Mouse.getEventY() * this.height / this.mc.displayHeight - 1;
+            onMouseScrolled(mx, my, 0.0, wheel > 0 ? 1.0 : -1.0);
+        }
+    }
+
+    @Override
+    public boolean doesGuiPauseGame() {
+        return false;
+    }
+
+
+    @Override
+    public void onGuiClosed() {
+        Keyboard.enableRepeatEvents(false);
+        ime.end();
+        if (room == null && conv != null && inputBar != null) Conversations.instance().setDraft(conv, inputBar.text());
+        panelLayer.release();
+        super.onGuiClosed();
+    }
+}

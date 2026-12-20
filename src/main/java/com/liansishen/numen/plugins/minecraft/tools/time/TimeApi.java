@@ -1,0 +1,83 @@
+package com.liansishen.numen.plugins.minecraft.tools.time;
+
+import com.liansishen.numen.api.NumenApi;
+import com.liansishen.numen.plugins.minecraft.task.wait.WaitTaskRecord;
+import com.liansishen.numen.plugins.minecraft.task.wait.WatchTaskRecord;
+import com.liansishen.numen.api.sdk.Doc;
+import com.liansishen.numen.api.sdk.EntityRef;
+import com.liansishen.numen.api.sdk.Example;
+import com.liansishen.numen.api.sdk.Fn;
+import com.liansishen.numen.api.sdk.Job;
+import com.liansishen.numen.api.sdk.Note;
+import com.liansishen.numen.api.sdk.Omitted;
+import com.liansishen.numen.api.sdk.Seen;
+import com.liansishen.numen.api.sdk.SeeAlso;
+import com.liansishen.numen.api.sdk.ServerCall;
+import com.liansishen.numen.script.ApiError;
+import com.liansishen.numen.script.ErrorKind;
+
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 让程序停一会儿。{@code wait} 是站着等的那一段身体活,和别的活一样占着身体、主人一喊停就停;{@code watch}
+ * 是站着盯一只实体、到关于它知道的事里有了点名的那几个值为止,每刻看一眼;等到某件事成立为止是 Lua 模块 {@code minecraft.wait_until},
+ * 一下一下地等着看,适合几秒看一眼就够的事。
+ */
+public final class TimeApi {
+
+    private TimeApi() {}
+
+    public static void install(NumenApi numen) {
+        numen.api(TimeApi.class);
+    }
+
+    /** 等多久。 */
+    public record Wait(@Doc("How long to wait, in seconds (0.05-600).") double seconds) {}
+
+    @Fn("Stand where you are for a number of seconds, then go on.")
+    @Example("minecraft.wait(5)")
+    // 一次至多等十分钟:再久的是 numen.timer 的事,身体不必站着
+    @Note("It holds your body like any job: your owner's stop ends it early, and a stopped wait raises interrupted. "
+            + "Up to 600 seconds; for longer, numen.timer reminds you without standing still.")
+    @Note("Returns how many seconds you actually waited.")
+    @SeeAlso("numen.timer")
+    public static Job<Double> wait(ServerCall call, Wait args) {
+        return Job.of(new WaitTaskRecord(call, args.seconds()));
+    }
+
+    /** 最多看多久:和 {@code wait} 同一个范围。 */
+    private static final double MIN_SECONDS = 0.05;
+    private static final double MAX_SECONDS = 600;
+    private static final double DEFAULT_WATCH_SECONDS = 60;
+
+    /** 盯着谁、等它怎样、最多多久。 */
+    public record Watch(@Doc("The entity to watch: an Entity from minecraft.entities, or its id (zombie@3f9a1c).")
+                        EntityRef entity,
+                        @Doc("What to wait for: a table shaped like what minecraft.entity gives for it, "
+                                + "holding only the fields you wait for ({sitting = true}).")
+                        Map<String, Object> wanted,
+                        @Doc("How long to watch at most, in seconds (0.05-600).")
+                        @Omitted("watch for up to 60 seconds") Optional<Double> timeout) {}
+
+    @Fn("Stand and watch one entity until it holds the field values you name, or the time is up.")
+    @Example("local seen = minecraft.watch(bobber, {bite = true}, {timeout = 60})\n"
+            + "if seen.bite then minecraft.use_item() end")
+    @Note("It looks every tick and returns the entity in full, as minecraft.entity does: as it was the moment "
+            + "it held every value you named (at once when it already does; fields you did not name are "
+            + "not compared), or as it is once timeout seconds have passed. Read the field in what it returns to "
+            + "tell which.")
+    @Note("An entity that is gone (dead, unloaded, taken in) fails with not_found.")
+    @Note("It holds your body like any job: your owner's stop ends it early, and a stopped watch raises "
+            + "interrupted. One call however long it takes: for something that lasts only a second or two, "
+            + "this sees it where checking in a loop would miss it.")
+    @SeeAlso({"minecraft.entity", "minecraft.wait"})
+    public static Job<Seen> watch(ServerCall call, Watch args) {
+        double seconds = Math.clamp(args.timeout().orElse(DEFAULT_WATCH_SECONDS), MIN_SECONDS, MAX_SECONDS);
+        if (args.wanted().isEmpty()) {
+            throw new ApiError(ErrorKind.BAD_ARGUMENT, "the fields to wait for name no value",
+                    "name at least one, as minecraft.entity shows it: {sitting = true}");
+        }
+        return Job.of(new WatchTaskRecord(call, call.entity(args.entity()), args.wanted(), seconds));
+    }
+}
