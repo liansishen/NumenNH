@@ -4,9 +4,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.gui.FontRenderer;
 
+import com.dwinovo.numen.api.client.NumenKeys;
 import com.dwinovo.numen.api.client.agent.NumenRoster;
 import com.dwinovo.numen.api.client.data.ClientPrefs;
-import com.dwinovo.numen.api.client.screen.UiTheme;
+import com.dwinovo.numen.api.client.ui.SafeUi;
 import com.dwinovo.numen.api.compat.client.ClientMc;
 import com.dwinovo.numen.api.compat.client.GuiGraphics;
 import com.dwinovo.numen.api.data.ModLanguageData.Keys;
@@ -15,6 +16,9 @@ import com.dwinovo.numen.api.data.ModLanguageData.Keys;
  * 准星下方快捷对话提示与闪现提醒（1.7.10）。
  */
 public final class TalkHint {
+
+    /** 亮黄色（Minecraft 经典提示色），带阴影在明暗背景下均清晰可读。 */
+    private static final int HINT_COLOR = 0xFFFFFF55;
 
     private static String flashText;
     private static long flashUntilMs;
@@ -30,6 +34,10 @@ public final class TalkHint {
     }
 
     public static void render(GuiGraphics g) {
+        SafeUi.run("talk-hint", () -> renderInner(g));
+    }
+
+    private static void renderInner(GuiGraphics g) {
         Minecraft mc = ClientMc.mc();
         if (mc == null || mc.gameSettings == null || mc.gameSettings.hideGUI || mc.currentScreen != null) {
             return;
@@ -47,8 +55,13 @@ public final class TalkHint {
             AbstractClientPlayer body = ClientMc.crosshairCompanion();
             if (body != null) {
                 String name = NumenRoster.instance().name(body.getUniqueID());
+                if (name == null || name.isBlank()) {
+                    name = body.getCommandSenderName();
+                }
                 if (name != null && !name.isBlank()) {
-                    line = ClientMc.i18n(Keys.TALK_HINT, "Y", name, "V");
+                    String talkKey = NumenKeys.keyName(NumenKeys.TALK_COMPANION);
+                    String voiceKey = NumenKeys.keyName(NumenKeys.QUICK_VOICE);
+                    line = ClientMc.i18n(Keys.TALK_HINT, talkKey, name, voiceKey);
                 }
             }
         }
@@ -63,6 +76,6 @@ public final class TalkHint {
         int sh = ClientMc.scaledHeight();
         int x = (sw - font.getStringWidth(line)) / 2;
         int y = sh / 2 + 16;
-        g.drawString(font, line, x, y, UiTheme.current().text(), true);
+        g.drawString(font, line, x, y, HINT_COLOR, true);
     }
 }

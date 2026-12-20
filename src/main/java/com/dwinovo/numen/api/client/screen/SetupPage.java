@@ -30,6 +30,7 @@ import com.dwinovo.numen.api.entity.SummonSetup;
 import com.dwinovo.numen.api.library.EntryId;
 import com.dwinovo.numen.api.mind.Mount;
 import com.dwinovo.numen.api.mind.Slot;
+import com.dwinovo.numen.api.skin.SkinRef;
 import net.minecraft.client.Minecraft;
 import com.dwinovo.numen.api.compat.client.GuiGraphics;
 import com.dwinovo.numen.api.compat.client.PlayerFaceRenderer17;
@@ -254,7 +255,8 @@ public final class SetupPage {
             // 改已有的她:她此刻穿着的那张
             PlayerSkin17 worn = KnownSkins.of(editing);
             skin = worn.texture();
-            slim = false;
+            SkinRef wornRef = SkinRef.parse(ClientCompanions.getOrCreate(editing).skinId());
+            slim = wornRef != null && "slim".equals(wornRef.variant());
         } else {
             SkinChoices.Pick pick = rows.draft().skin();
             skin = pick == null ? PlayerSkin17.STEVE.texture()
@@ -274,12 +276,29 @@ public final class SetupPage {
     private static final int BODY_PX = 3;
 
     /**
-     * 整个人的正面(原型的预览),从原点起一个皮肤像素画一个单位(16 宽、32 高),放大由调用方的变换定:
-     * 头、身体、两臂、两腿各从 64×64 的皮肤上取,外层(帽子、衣服、袖子、裤腿)盖在里层上。纤细的手臂 3 宽,经典的 4 宽。
+     * 整个人的正面(原型的预览),从原点起一个皮肤像素画一个单位(16 宽、32 高),放大由调用方的变换定。
+     * 自动兼容 1.7.10 的 64×32（及 2:1 高清）旧版皮肤与 64×64（及 1:1 高清）现代皮肤：
+     * 旧版布局无独立左肢与下身外层，固定 classic 4px 手臂并将右臂/右腿镜像到左侧；现代布局绘制完整 12 块里外层。
      */
     private void drawBody(GuiGraphics g, ResourceLocation tex, boolean slim) {
+        Minecraft mc = ClientMc.mc();
+        if (mc == null || tex == null) {
+            return;
+        }
         g.flush();
-        org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND); net.minecraft.client.renderer.OpenGlHelper.glBlendFunc(770, 771, 1, 0);
+        mc.getTextureManager().bindTexture(tex);
+        boolean legacy = PlayerFaceRenderer17.isBoundLegacySkin();
+        if (legacy) {
+            // 64×32 旧版皮肤：头、身、右臂、镜像左臂、右腿、镜像左腿、帽子外层
+            g.blit(tex, 4, 0, 8, 8, 8f, 8f, 8, 8, 64, 32);
+            g.blit(tex, 4, 8, 8, 12, 20f, 20f, 8, 12, 64, 32);
+            g.blit(tex, 0, 8, 4, 12, 44f, 20f, 4, 12, 64, 32);
+            g.blit(tex, 12, 8, 4, 12, 48f, 20f, -4, 12, 64, 32);
+            g.blit(tex, 4, 20, 4, 12, 4f, 20f, 4, 12, 64, 32);
+            g.blit(tex, 8, 20, 4, 12, 8f, 20f, -4, 12, 64, 32);
+            g.blit(tex, 4, 0, 8, 8, 40f, 8f, 8, 8, 64, 32);
+            return;
+        }
         int arm = slim ? 3 : 4;
         // {屏幕上的位置与大小(皮肤像素), 贴图里的位置}:先里层、后外层
         int[][] parts = {
@@ -292,7 +311,6 @@ public final class SetupPage {
         for (int[] q : parts) {
             g.blit(tex, q[0], q[1], q[2], q[3], q[4], q[5], q[2], q[3], 64, 64);
         }
-        org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_BLEND);
     }
 
     /**

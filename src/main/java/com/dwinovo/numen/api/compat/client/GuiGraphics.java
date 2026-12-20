@@ -298,6 +298,7 @@ public final class GuiGraphics {
         boolean alphaWas = GL11.glIsEnabled(GL11.GL_ALPHA_TEST);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
+        OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
         GL11.glDisable(GL11.GL_ALPHA_TEST);
         GL11.glColor4f(color[0], color[1], color[2], color[3]);
         float u0 = u / texW;

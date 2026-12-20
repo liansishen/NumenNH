@@ -14,6 +14,7 @@ import com.dwinovo.numen.api.client.ui.svg.RingRaster;
 import com.dwinovo.numen.api.client.ui.svg.RoundRectRaster;
 import com.dwinovo.numen.api.compat.client.ClientMc;
 import com.dwinovo.numen.api.compat.client.GuiGraphics;
+import com.dwinovo.numen.api.compat.client.PlayerFaceRenderer17;
 
 /**
  * {@link IDrawSurface} 的 Minecraft 1.7.10 实现。
@@ -318,8 +319,14 @@ public final class McDrawSurface implements IDrawSurface {
             return;
         }
         quads.begin(g, texture, argb);
+        boolean legacy = PlayerFaceRenderer17.isBoundLegacySkin();
         for (int i = 0; i < n; i++) {
             int at = i * CubeHead.FLOATS_PER_FACE;
+            if (legacy) {
+                for (int c = 0; c < 4; c++) {
+                    faces[at + 8 + c * 2 + 1] *= 2f;
+                }
+            }
             quads.quad(faces, at, faces, at + 8);
         }
         quads.end();
