@@ -62,6 +62,7 @@ public final class Interaction {
     private final Button button;
     private final BlockPos block;
     private final Direction face;
+    private final BlockHit hit;
     private final Entity entity;
     private final Timing timing;
     private final Vec3d lookAt;
@@ -85,6 +86,7 @@ public final class Interaction {
         this.button = button;
         this.block = block == null ? null : block.pos().immutable();
         this.face = block == null ? null : block.face();
+        this.hit = block;
         this.entity = entity;
         this.lookAt = lookAt;
         this.timing = timing;
@@ -345,7 +347,9 @@ public final class Interaction {
         }
         Mouse.Use result = this.entity != null
             ? this.player.mouse().use(this.entity, this.itemFallthrough)
-            : this.player.mouse().use(this.block, this.face, this.itemFallthrough);
+            : (this.hit != null
+                ? this.player.mouse().use(this.hit, this.itemFallthrough)
+                : this.player.mouse().use(this.block, this.face, this.itemFallthrough));
         return switch (result) {
             case Mouse.Use.Waiting ignored -> false;
             case Mouse.Use.Refused refused -> {

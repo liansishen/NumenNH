@@ -22,6 +22,7 @@ import com.dwinovo.numen.api.sdk.SeeAlso;
 import com.dwinovo.numen.api.sdk.ServerCall;
 import com.dwinovo.numen.api.sdk.StackRef;
 import com.dwinovo.numen.api.compat.BlockPos;
+import com.dwinovo.numen.api.compat.Direction;
 import com.dwinovo.numen.api.compat.McRegistries;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
@@ -68,7 +69,9 @@ public final class UseApi {
                         @Omitted("use what you hold") Optional<StackRef> item,
                         @Doc("Hold sneak while pressing, as a player holds Shift and clicks; while riding, that steps "
                                 + "you off first (minecraft.dismount() does just that).")
-                        @Omitted("press standing") Optional<Boolean> sneak) {}
+                        @Omitted("press standing") Optional<Boolean> sneak,
+                        @Doc("Face to click: down, up, north, south, west, or east.")
+                        @Omitted("click the face turned toward you") Optional<String> face) {}
 
     @Fn("Right-click a block, fluid or air cell within reach: the full native click on that cell.")
     @Example("minecraft.use_block({x = 120, y = 64, z = -35})")
@@ -97,8 +100,16 @@ public final class UseApi {
             + "minecraft.entities what is around, minecraft.items what you carry.")
     @SeeAlso({"minecraft.block", "minecraft.hit", "minecraft.use_entity"})
     public static Pending<Clicks.Clicked> useBlock(ServerCall call, Block args) {
+        Direction face = null;
+        if (args.face().isPresent()) {
+            face = Direction.byName(args.face().get().trim());
+            if (face == null) {
+                throw new ApiError(ErrorKind.BAD_ARGUMENT,
+                    "invalid face \"" + args.face().get() + "\": expected down, up, north, south, west, or east", null);
+            }
+        }
         return call.sync(BlockActionOps.interactAt(call, MouseButton.RIGHT, args.cell(), holdTicks(args.hold()),
-                carried(call, args.item()), args.sneak().orElse(false)));
+                carried(call, args.item()), args.sneak().orElse(false), face));
     }
 
     /** 朝前方右键。 */

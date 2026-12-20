@@ -85,8 +85,8 @@ public final class InteractAtCompanionTask extends InReachTask<InteractAtTaskRec
                         + ")";
                 return TaskState.SUCCESS;
             }
-            // 指名的那一格落成的那一下(朝着她的那一面);没指名哪一格就是只用手里的东西
-            BlockHit hit = r.aim != null ? player.mouse().aim(r.aim, null)
+            // 指名的那一格落成的那一下(显式指定点击面或朝着她的那一面);没指名哪一格就是只用手里的东西
+            BlockHit hit = r.aim != null ? player.mouse().aim(r.aim, r.face)
                     : BlockHit.missed(new Vec3d(player.posX, player.posY + player.getEyeHeight(), player.posZ), Direction.UP, BlockPos.of(player.posX, player.posY, player.posZ));
             if (r.aim != null) {
                 // 先转过去:下面预问权限时,手里的东西自己沿视线打的那一条(桶)已经朝着这一格

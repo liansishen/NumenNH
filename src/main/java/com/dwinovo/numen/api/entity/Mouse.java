@@ -274,8 +274,15 @@ public class Mouse {
         if (digging() || !reaches(pos)) {
             return Use.WAITING;
         }
-        BlockHit hit = aim(pos, face);
+        return use(aim(pos, face), itemFallthrough);
+    }
+
+    public Use use(BlockHit hit, boolean itemFallthrough) {
+        if (hit == null || digging() || !reaches(hit.pos())) {
+            return Use.WAITING;
+        }
         WorldServer world = this.body.getServerForPlayer();
+        BlockPos pos = hit.pos();
         BlockState17 state = BlockState17.of(world, pos);
         Refusal useBlockRefusal = refusal(ActionGate.Request.useBlock(pos, state));
         if (useBlockRefusal != null) {

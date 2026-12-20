@@ -15,6 +15,7 @@ import com.dwinovo.numen.plugins.minecraft.task.interact.InteractAtTaskRecord;
 import com.dwinovo.numen.plugins.minecraft.task.interact.InteractEntityTaskRecord;
 import com.dwinovo.numen.api.entity.NumenPlayer;
 import com.dwinovo.numen.api.compat.BlockPos;
+import com.dwinovo.numen.api.compat.Direction;
 import com.dwinovo.numen.api.compat.McRegistries;
 import net.minecraft.world.World;
 import net.minecraft.block.Block;
@@ -103,11 +104,16 @@ public final class BlockActionOps {
      */
     public static InteractAtTaskRecord interactAt(ServerCall source, MouseButton button, BlockPos aim, int holdTicks,
                                                   Stacks.Which which, boolean sneak) {
+        return interactAt(source, button, aim, holdTicks, which, sneak, null);
+    }
+
+    public static InteractAtTaskRecord interactAt(ServerCall source, MouseButton button, BlockPos aim, int holdTicks,
+                                                  Stacks.Which which, boolean sneak, Direction face) {
         String bodyBound = InteractAtTaskRecord.bodyBoundReason(which == null ? null : which.item());
         if (bodyBound != null) {
             throw new ApiError(ErrorKind.BAD_ARGUMENT, bodyBound, null);
         }
-        return new InteractAtTaskRecord(source, button, aim, holdTicks, which, sneak, false);
+        return new InteractAtTaskRecord(source, button, aim, holdTicks, which, sneak, false, face);
     }
 
     /** {@code use entity}:参数同 {@link #interactAt},按的是那一只实体;{@code at} 是点在它身上的哪一点(相对位置),不指定为 null。 */

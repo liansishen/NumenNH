@@ -6,6 +6,7 @@ import com.dwinovo.numen.api.entity.Stacks;
 import com.dwinovo.numen.api.sdk.ServerCall;
 import com.dwinovo.numen.api.task.TaskRecord;
 import com.dwinovo.numen.api.compat.BlockPos;
+import com.dwinovo.numen.api.compat.Direction;
 import com.dwinovo.numen.api.compat.McRegistries;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemFood;
@@ -44,9 +45,16 @@ public final class InteractAtTaskRecord extends TaskRecord<com.dwinovo.numen.plu
      * 点开了界面当场合上。
      */
     public final boolean keepsWindow;
+    /** 显式指定的点击面；null 时自动选择朝向同伴的那一面。 */
+    public final Direction face;
 
     public InteractAtTaskRecord(ServerCall source, MouseButton button, BlockPos aim, int holdTicks, Stacks.Which which,
                                 boolean sneak, boolean keepsWindow) {
+        this(source, button, aim, holdTicks, which, sneak, keepsWindow, null);
+    }
+
+    public InteractAtTaskRecord(ServerCall source, MouseButton button, BlockPos aim, int holdTicks, Stacks.Which which,
+                                boolean sneak, boolean keepsWindow, Direction face) {
         super(source, source.her().getServerForPlayer().getTotalWorldTime() + TIMEOUT_TICKS);
         this.button = button;
         this.aim = aim != null ? aim.immutable() : null;
@@ -54,6 +62,7 @@ public final class InteractAtTaskRecord extends TaskRecord<com.dwinovo.numen.plu
         this.which = which;
         this.sneak = sneak;
         this.keepsWindow = keepsWindow;
+        this.face = face;
     }
 
     /**
