@@ -17,8 +17,16 @@ val coreBundleUnpacked = configurations.create("coreBundleUnpacked") {
     }
 }
 
+val clientOnlyRuntime = configurations.create("clientOnlyRuntime") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
 dependencies {
     coreBundleUnpacked(project(path = ":core:bundle", configuration = "bundledDir"))
+    clientOnlyRuntime("com.github.GTNewHorizons:Angelica:2.2.56:dev") {
+        isTransitive = false
+    }
 }
 
 tasks.named<Jar>("jar") {
@@ -60,6 +68,7 @@ tasks.withType<RunMinecraftTask>()
 tasks.withType<RunMinecraftTask>()
     .matching { it.name.startsWith("runClient") }
     .configureEach {
+        classpath(clientOnlyRuntime)
         extraJvmArgs.add("-Xmx4G")
         if (clientAutocheck.get()) {
             extraJvmArgs.add("-Dnumen.client.autocheck=true")

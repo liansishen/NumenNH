@@ -55,7 +55,7 @@
   - 服务端假人实体、7 个核心 Mixin、SQLite 数据库与记录系统、Java 21 虚拟线程 Lua 沙箱、1.7.10 寻路与方块变更增量缓存（兼容 `EndlessIDs`）。
   - 客户端 HUD、同伴轮盘、对话与工作区 UI、矢量 SVG 图标与动态贴图渲染。
   - 外接大脑 MCP Server。
-  - GTNH 2.9.x 开发依赖配置（NEI `2.9.35-GTNH`、GT5-Unofficial `5.09.55.96` 及前置运行库）与双端实机加载验证。
+  - GTNH 2.9.x 开发依赖配置（Angelica `2.2.56`、NEI `2.9.35-GTNH`、GT5-Unofficial `5.09.55.96` 及前置运行库）与双端实机加载验证。
 - **暂未实现**：语音输入与语音合成（STT / TTS）目前保持禁用桩状态。
 
 ## 快捷键、指令与配置路径
@@ -69,7 +69,7 @@
 
 ## 开发与构建
 
-所有开发期联动与前置模组（NEI、GT5-Unofficial、IC2、AE2 等）均通过 `devOnlyNonPublishable` 引入，不会打入发行 JAR。
+所有开发期联动与前置模组（NEI、GT5-Unofficial、IC2、AE2 等）均通过 `devOnlyNonPublishable` 引入，不会打入发行 JAR；`Angelica` 为仅客户端开发运行依赖（经 `compileOnly` 与 `clientOnlyRuntime` 仅注入 `runClient*`，避免 `runServer*` 触发其服务端 RFB 缺陷）。
 
 ```bash
 # 运行全部单元测试并构建发行 JAR（含 Mixin refmap 与重混淆）

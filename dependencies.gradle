@@ -40,6 +40,8 @@ dependencies {
     // GTNH 2.9 base upgrades required by GT5-Unofficial (gtnhlib >= 0.12.4) & ModularUI2
     devOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:0.12.21:dev")
     devOnlyNonPublishable("com.github.GTNewHorizons:Hodgepodge:2.8.28:dev") { transitive = false }
+    // Client-only renderer (runtime injected into runClient* tasks only in build.gradle.kts to avoid server RFB crash)
+    compileOnly("com.github.GTNewHorizons:Angelica:2.2.56:dev") { transitive = false }
 
     // NEI & Core
     devOnlyNonPublishable("com.github.GTNewHorizons:CodeChickenCore:1.5.3:dev") { transitive = false }
