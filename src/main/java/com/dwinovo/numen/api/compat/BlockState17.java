@@ -1,6 +1,7 @@
 package com.dwinovo.numen.api.compat;
 
 import java.lang.reflect.Field;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -15,6 +16,9 @@ public record BlockState17(Block block, int meta) {
 
     public static final BlockState17 AIR = new BlockState17(Blocks.air, 0);
 
+    // 以 Block 实例为键缓存 16 个 meta 变体，避免跨存档 ID 重映射失效，并消除高频重复装箱分配。
+    private static final ConcurrentHashMap<Block, BlockState17[]> CACHE = new ConcurrentHashMap<>(512);
+
     private static volatile Field blockHardnessField;
     private static volatile boolean blockHardnessResolved;
 
@@ -27,7 +31,17 @@ public record BlockState17(Block block, int meta) {
         if (block == null || block == Blocks.air) {
             return AIR;
         }
-        return new BlockState17(block, meta);
+        int m = meta & 15;
+        BlockState17[] variants = CACHE.get(block);
+        if (variants == null) {
+            variants = CACHE.computeIfAbsent(block, b -> new BlockState17[16]);
+        }
+        BlockState17 cached = variants[m];
+        if (cached == null) {
+            cached = new BlockState17(block, m);
+            variants[m] = cached;
+        }
+        return cached;
     }
 
     public static BlockState17 of(Block block) {
@@ -42,7 +56,7 @@ public record BlockState17(Block block, int meta) {
         if (block == null || block == Blocks.air) {
             return AIR;
         }
-        return new BlockState17(block, world.getBlockMetadata(x, y, z));
+        return of(block, world.getBlockMetadata(x, y, z));
     }
 
     public static BlockState17 of(IBlockAccess world, BlockPos pos) {

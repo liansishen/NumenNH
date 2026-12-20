@@ -60,7 +60,8 @@ public final class Navigator {
             from = start.get();
         }
         long t0 = System.nanoTime();
-        WorldSnapshot view = WorldSnapshot.around(entity.getServerForPlayer(), from, WorldSnapshot.SEARCH_RADIUS);
+        WorldSnapshot view = WorldSnapshot.around(entity.getServerForPlayer(), from,
+            WorldSnapshot.radiusFor(from, query.goal()));
         CostModel model = CostModel.of(query.spec(), snapshot, ports.terrain(), ports.materials(), ports.threats());
         PathLog.mainThread(who, "copying the snapshot and building the cost model for planning", System.nanoTime() - t0);
         Search search = new Search(view, model, from, query.goal(), query.budget(), Favoring.NONE).after(query.after(), 0);
