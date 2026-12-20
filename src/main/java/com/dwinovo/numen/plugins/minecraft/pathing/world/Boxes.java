@@ -150,9 +150,6 @@ final class Boxes {
         if (state.isAir() || block == Blocks.air) {
             return EMPTY;
         }
-        if (isNoCollision(block)) {
-            return EMPTY;
-        }
         if (block instanceof BlockSoulSand) {
             return SOUL_SAND;
         }
@@ -239,6 +236,9 @@ final class Boxes {
         }
         if (block instanceof BlockRedstoneDiode) {
             return DIODE;
+        }
+        if (isNoCollision(block)) {
+            return EMPTY;
         }
         if (block.isOpaqueCube() && block.renderAsNormalBlock()) {
             return WHOLE;
