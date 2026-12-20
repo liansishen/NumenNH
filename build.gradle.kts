@@ -39,6 +39,11 @@ val clientAutocheck = providers.gradleProperty("numenClientAutocheck")
     .map { it == "true" }
     .orElse(false)
 
+val clientAutojoin = providers.gradleProperty("numenClientAutojoin")
+    .orElse(providers.systemProperty("numen.client.autojoin"))
+    .map { it == "true" }
+    .orElse(false)
+
 val clientScreenshotDir = providers.gradleProperty("numenClientScreenshotDir")
     .orElse(providers.systemProperty("numen.client.screenshotDir"))
     .orElse("")
@@ -56,6 +61,9 @@ tasks.withType<RunMinecraftTask>()
     .configureEach {
         if (clientAutocheck.get()) {
             extraJvmArgs.add("-Dnumen.client.autocheck=true")
+        }
+        if (clientAutojoin.get()) {
+            extraJvmArgs.add("-Dnumen.client.autojoin=true")
         }
         val shotDir = clientScreenshotDir.get()
         if (shotDir.isNotBlank()) {

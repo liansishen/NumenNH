@@ -1,6 +1,8 @@
 package com.dwinovo.numen.poc.client;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiIngameMenu;
@@ -52,9 +54,11 @@ public final class ClientPocRunner {
         WAIT_UI_SHOT,
         LEAVING_WORLD,
         SHUTDOWN_WAIT,
+        STAY_IN_WORLD,
         DONE
     }
 
+    private final boolean stayInWorld;
     private State state = State.WAIT_MAIN_MENU;
     private long stateStartMs = System.currentTimeMillis();
     private int hudFrames;
@@ -66,6 +70,14 @@ public final class ClientPocRunner {
     private String pendingShot;
     private State nextAfterShot;
     private boolean failed;
+
+    public ClientPocRunner() {
+        this(false);
+    }
+
+    public ClientPocRunner(boolean stayInWorld) {
+        this.stayInWorld = stayInWorld;
+    }
 
     private void transition(State next) {
         this.state = next;
@@ -187,6 +199,7 @@ public final class ClientPocRunner {
                 }
                 case LEAVING_WORLD -> stepLeavingWorld(mc);
                 case SHUTDOWN_WAIT -> stepShutdownWait(mc);
+                case STAY_IN_WORLD -> stepStayInWorld(mc);
                 case DONE -> {}
             }
         } catch (Throwable t) {
@@ -270,6 +283,19 @@ public final class ClientPocRunner {
             && this.worldLastFrames >= MIN_RENDER_FRAMES
             && served
             && rosterReady) {
+            if (this.stayInWorld) {
+                NumenMod.LOG.info(
+                    "[NUMEN-CLIENT-POC] Auto-join ready; staying in world (dim={}, pos=({}, {}, {}), served={}, worldId={})",
+                    mc.thePlayer.dimension,
+                    String.format("%.2f", mc.thePlayer.posX),
+                    String.format("%.2f", mc.thePlayer.posY),
+                    String.format("%.2f", mc.thePlayer.posZ),
+                    served,
+                    worldId);
+                this.inWorldTicks = 0;
+                transition(State.STAY_IN_WORLD);
+                return;
+            }
             NumenMod.LOG.info(
                 "[NUMEN-CLIENT-POC] World settled (dim={}, pos=({}, {}, {}), hudFrames={}, worldLastFrames={}, served={}, worldId={})",
                 mc.thePlayer.dimension,
@@ -334,6 +360,38 @@ public final class ClientPocRunner {
         mc.displayGuiScreen(new GuiMainMenu());
         this.shutdownTicks = 0;
         transition(State.SHUTDOWN_WAIT);
+    }
+
+    private void stepStayInWorld(Minecraft mc) {
+        if (mc.gameSettings != null) {
+            mc.gameSettings.pauseOnLostFocus = false;
+        }
+        this.inWorldTicks++;
+        if (this.inWorldTicks <= 200 && mc.currentScreen instanceof GuiIngameMenu) {
+            mc.displayGuiScreen(null);
+        }
+        if (this.pendingShot != null) {
+            return;
+        }
+        String custom = System.getProperty("numen.client.screenshotDir");
+        if (custom == null || custom.isBlank()) {
+            return;
+        }
+        File req = new File(custom, "capture.request");
+        if (!req.isFile()) {
+            return;
+        }
+        try {
+            String content = Files.readString(req.toPath(), StandardCharsets.UTF_8);
+            String firstLine = content.lines().findFirst().orElse("").trim();
+            Files.deleteIfExists(req.toPath());
+            String shotName = firstLine.isEmpty() ? "mcp_action.png" : firstLine;
+            this.pendingShot = shotName;
+            this.nextAfterShot = State.STAY_IN_WORLD;
+            NumenMod.LOG.info("[NUMEN-CLIENT-POC] Queued on-demand screenshot {}", shotName);
+        } catch (Throwable t) {
+            NumenMod.LOG.warn("[NUMEN-CLIENT-POC] Failed to read capture.request", t);
+        }
     }
 
     private void stepShutdownWait(Minecraft mc) {
