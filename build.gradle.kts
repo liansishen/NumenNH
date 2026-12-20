@@ -99,10 +99,64 @@ val clientScreenshotDir = providers.gradleProperty("numenClientScreenshotDir")
     .orElse(providers.systemProperty("numen.client.screenshotDir"))
     .orElse("")
 
+val clientWorld = providers.gradleProperty("numenClientWorld")
+    .orElse(providers.systemProperty("numen.client.world"))
+    .orElse("")
+
+val clientFlat = providers.gradleProperty("numenClientFlat")
+    .orElse(providers.systemProperty("numen.client.flat"))
+    .map { it == "true" }
+    .orElse(false)
+
+val clientPeaceful = providers.gradleProperty("numenClientPeaceful")
+    .orElse(providers.systemProperty("numen.client.peaceful"))
+    .map { it == "true" }
+    .orElse(false)
+
+val devLog4jConfig = layout.buildDirectory.file("tmp/log4j2-dev.xml").get().asFile
+
+fun writeDevLog4jConfig() {
+    devLog4jConfig.parentFile.mkdirs()
+    devLog4jConfig.writeText(
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <Configuration status="WARN" packages="net.minecraft,com.mojang">
+            <Appenders>
+                <Console name="SysOut" target="SYSTEM_OUT">
+                    <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level] [%logger]: %msg%n" />
+                </Console>
+                <RollingRandomAccessFile name="File" fileName="logs/latest.log" filePattern="logs/%d{yyyy-MM-dd}-%i.log.gz">
+                    <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level] [%logger]: %msg%n" />
+                    <Policies>
+                        <TimeBasedTriggeringPolicy />
+                        <OnStartupTriggeringPolicy />
+                    </Policies>
+                </RollingRandomAccessFile>
+            </Appenders>
+            <Loggers>
+                <Logger name="GregTech GTNH" level="warn" />
+                <Root level="info">
+                    <filters>
+                        <MarkerFilter marker="NETWORK_PACKETS" onMatch="DENY" onMismatch="NEUTRAL" />
+                    </filters>
+                    <AppenderRef ref="SysOut" />
+                    <AppenderRef ref="File" />
+                </Root>
+            </Loggers>
+        </Configuration>
+        """.trimIndent() + "\n"
+    )
+}
+
 tasks.withType<RunMinecraftTask>()
     .matching { it.name.startsWith("runServer") }
     .configureEach {
         extraJvmArgs.add("-Xmx4G")
+        extraJvmArgs.add("-Dgt.recipebuilder.debug=false")
+        extraJvmArgs.add("-Dlog4j.configurationFile=${devLog4jConfig.toURI()}")
+        doFirst {
+            writeDevLog4jConfig()
+        }
         if (pocAutocheck.get()) {
             extraJvmArgs.add("-Dnumen.poc.autocheck=true")
         }
@@ -113,6 +167,11 @@ tasks.withType<RunMinecraftTask>()
     .configureEach {
         classpath(clientOnlyRuntime)
         extraJvmArgs.add("-Xmx4G")
+        extraJvmArgs.add("-Dgt.recipebuilder.debug=false")
+        extraJvmArgs.add("-Dlog4j.configurationFile=${devLog4jConfig.toURI()}")
+        doFirst {
+            writeDevLog4jConfig()
+        }
         if (clientAutocheck.get()) {
             extraJvmArgs.add("-Dnumen.client.autocheck=true")
         }
@@ -126,5 +185,15 @@ tasks.withType<RunMinecraftTask>()
         val shotDir = clientScreenshotDir.get()
         if (shotDir.isNotBlank()) {
             extraJvmArgs.add("-Dnumen.client.screenshotDir=$shotDir")
+        }
+        val worldName = clientWorld.get()
+        if (worldName.isNotBlank()) {
+            extraJvmArgs.add("-Dnumen.client.world=$worldName")
+        }
+        if (clientFlat.get()) {
+            extraJvmArgs.add("-Dnumen.client.flat=true")
+        }
+        if (clientPeaceful.get()) {
+            extraJvmArgs.add("-Dnumen.client.peaceful=true")
         }
     }

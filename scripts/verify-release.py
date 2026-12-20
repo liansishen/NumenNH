@@ -50,6 +50,8 @@ FORBIDDEN_DEV_MOD_PREFIXES = (
     "codechicken/",
     "tconstruct/",
     "com/gtnewhorizons/angelica/",
+    "forestry/",
+    "com/gtnewhorizon/cropsnh/",
 )
 
 

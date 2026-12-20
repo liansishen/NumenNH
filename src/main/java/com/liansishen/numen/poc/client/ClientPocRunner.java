@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.ScreenShotHelper;
+import net.minecraft.world.EnumDifficulty;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
@@ -62,6 +63,10 @@ public final class ClientPocRunner {
     }
 
     private final boolean stayInWorld;
+    private final String worldFolder;
+    private final String worldName;
+    private final boolean flat;
+    private final boolean peaceful;
     private State state = State.WAIT_MAIN_MENU;
     private long stateStartMs = System.currentTimeMillis();
     private int hudFrames;
@@ -80,6 +85,13 @@ public final class ClientPocRunner {
 
     public ClientPocRunner(boolean stayInWorld) {
         this.stayInWorld = stayInWorld;
+        String customWorld = System.getProperty("numen.client.world");
+        this.worldFolder = (customWorld != null && !customWorld.isBlank()) ? customWorld.trim() : WORLD_FOLDER;
+        this.flat = Boolean.getBoolean("numen.client.flat");
+        this.peaceful = Boolean.getBoolean("numen.client.peaceful");
+        this.worldName = this.flat
+            ? "Numen Flat Test"
+            : (this.worldFolder.equals(WORLD_FOLDER) ? WORLD_NAME : this.worldFolder);
     }
 
     private void transition(State next) {
@@ -216,12 +228,19 @@ public final class ClientPocRunner {
             NumenMod.LOG.info("[NUMEN-CLIENT-POC] Reached GuiMainMenu");
             if (mc.gameSettings != null) {
                 mc.gameSettings.pauseOnLostFocus = false;
+                if (this.peaceful) {
+                    mc.gameSettings.difficulty = EnumDifficulty.PEACEFUL;
+                }
             }
+            WorldSettings settings = new WorldSettings(
+                12345L,
+                WorldSettings.GameType.CREATIVE,
+                !this.flat,
+                false,
+                this.flat ? WorldType.FLAT : WorldType.DEFAULT);
+            settings.enableCommands();
             transition(State.ENTERING_WORLD);
-            mc.launchIntegratedServer(
-                WORLD_FOLDER,
-                WORLD_NAME,
-                new WorldSettings(12345L, WorldSettings.GameType.CREATIVE, true, false, WorldType.DEFAULT));
+            mc.launchIntegratedServer(this.worldFolder, this.worldName, settings);
             return;
         }
         if (elapsedMs() > MENU_TIMEOUT_MS) {
@@ -241,6 +260,13 @@ public final class ClientPocRunner {
             && mc.getIntegratedServer() != null
             && mc.getIntegratedServer().isServerRunning()
             && mc.currentScreen == null) {
+            if (this.peaceful) {
+                if (mc.gameSettings != null) {
+                    mc.gameSettings.difficulty = EnumDifficulty.PEACEFUL;
+                }
+                mc.getIntegratedServer().func_147139_a(EnumDifficulty.PEACEFUL);
+                mc.theWorld.difficultySetting = EnumDifficulty.PEACEFUL;
+            }
             this.hudFrames = 0;
             this.worldLastFrames = 0;
             this.inWorldTicks = 0;
@@ -249,13 +275,17 @@ public final class ClientPocRunner {
             int pz = MathHelper.floor_double(mc.thePlayer.posZ);
             boolean chunkLoaded = mc.theWorld.blockExists(px, 64, pz);
             NumenMod.LOG.info(
-                "[NUMEN-CLIENT-POC] Entered world (dim={}, pos=({},{},{}), chunkLoaded={}, served={})",
+                "[NUMEN-CLIENT-POC] Entered world (dim={}, pos=({},{},{}), chunkLoaded={}, served={}, worldType={}, difficulty={}, forestryLoaded={}, cropsnhLoaded={})",
                 mc.thePlayer.dimension,
                 px,
                 py,
                 pz,
                 chunkLoaded,
-                ClientCompanions.served());
+                ClientCompanions.served(),
+                mc.theWorld.getWorldInfo().getTerrainType().getWorldTypeName(),
+                mc.theWorld.difficultySetting,
+                Loader.isModLoaded("Forestry"),
+                Loader.isModLoaded("cropsnh"));
             transition(State.IN_WORLD_SETTLE);
             return;
         }
