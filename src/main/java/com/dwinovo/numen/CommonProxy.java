@@ -76,6 +76,7 @@ public class CommonProxy {
                 com.dwinovo.numen.plugins.minecraft.Constants.PLUGIN,
                 numen -> numen.bundleContent(mcContent));
         }
+        com.dwinovo.numen.plugins.minecraft.plugins.Builtin.registerAll();
     }
 
     public void init(FMLInitializationEvent event) {

@@ -21,6 +21,7 @@ import com.dwinovo.numen.api.client.agent.NumenRoster;
 import com.dwinovo.numen.api.client.screen.NumenScreen;
 
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
@@ -36,6 +37,7 @@ public final class ClientPocRunner {
     private static final long MENU_TIMEOUT_MS = 240_000L;
     private static final long ENTER_TIMEOUT_MS = 180_000L;
     private static final long SHOT_TIMEOUT_MS = 10_000L;
+    private static final long NEI_TIMEOUT_MS = 30_000L;
     private static final int MAX_SETTLE_TICKS = 160;
     private static final int MIN_SETTLE_TICKS = 40;
     private static final int MIN_RENDER_FRAMES = 5;
@@ -52,6 +54,7 @@ public final class ClientPocRunner {
         OPEN_NUMEN_UI,
         SETTLE_NUMEN_UI,
         WAIT_UI_SHOT,
+        VERIFY_NEI,
         LEAVING_WORLD,
         SHUTDOWN_WAIT,
         STAY_IN_WORLD,
@@ -159,9 +162,9 @@ public final class ClientPocRunner {
                     shotName,
                     expected.getAbsolutePath(),
                     result == null ? "null" : result.getUnformattedText());
-                if (next == State.LEAVING_WORLD) {
+                if (next == State.LEAVING_WORLD || next == State.VERIFY_NEI) {
                     mc.displayGuiScreen(null);
-                    transition(State.LEAVING_WORLD);
+                    transition(next);
                 } else if (next != null) {
                     transition(next);
                 }
@@ -197,6 +200,7 @@ public final class ClientPocRunner {
                         throw new AssertionError("Timed out waiting for numen_workspace.png screenshot");
                     }
                 }
+                case VERIFY_NEI -> stepVerifyNei();
                 case LEAVING_WORLD -> stepLeavingWorld(mc);
                 case SHUTDOWN_WAIT -> stepShutdownWait(mc);
                 case STAY_IN_WORLD -> stepStayInWorld(mc);
@@ -341,7 +345,9 @@ public final class ClientPocRunner {
                 this.uiTicks,
                 this.uiRenderFrames);
             this.pendingShot = "numen_workspace.png";
-            this.nextAfterShot = State.LEAVING_WORLD;
+            this.nextAfterShot = (!this.stayInWorld && Loader.isModLoaded("NotEnoughItems"))
+                ? State.VERIFY_NEI
+                : State.LEAVING_WORLD;
             transition(State.WAIT_UI_SHOT);
             return;
         }
@@ -349,6 +355,28 @@ public final class ClientPocRunner {
             throw new AssertionError(
                 "NumenScreen settle timed out after " + MAX_UI_TICKS + " ticks (uiRenderFrames="
                     + this.uiRenderFrames + ")");
+        }
+    }
+
+    private void stepVerifyNei() {
+        if (NeiCheckBridge.isReady()) {
+            NeiCheckBridge.verify();
+            transition(State.LEAVING_WORLD);
+            return;
+        }
+        if (elapsedMs() > NEI_TIMEOUT_MS) {
+            throw new AssertionError("Timed out waiting for NEI ItemList and handlers after " + NEI_TIMEOUT_MS + "ms");
+        }
+    }
+
+    private static final class NeiCheckBridge {
+
+        static boolean isReady() {
+            return com.dwinovo.numen.plugins.nei.NeiSelfCheck.isReady();
+        }
+
+        static void verify() {
+            com.dwinovo.numen.plugins.nei.NeiSelfCheck.verify();
         }
     }
 
