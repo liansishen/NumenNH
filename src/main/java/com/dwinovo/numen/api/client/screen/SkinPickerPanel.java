@@ -251,7 +251,7 @@ public final class SkinPickerPanel extends ModalCard {
 
     /** 路径只写到游戏目录往下,不把玩家的用户名与盘符摆在界面上。 */
     private static String shortPath() {
-        return "config/numen/skins";
+        return "config/numennh/skins";
     }
 
     private void reload() {

@@ -109,8 +109,8 @@ public final class ClientFoundationTest {
 
     @Test
     public void assetsAndLangResourcesPresent() throws IOException {
-        Map<String, String> en = loadLang("/assets/numen/lang/en_US.lang");
-        Map<String, String> zh = loadLang("/assets/numen/lang/zh_CN.lang");
+        Map<String, String> en = loadLang("/assets/numennh/lang/en_US.lang");
+        Map<String, String> zh = loadLang("/assets/numennh/lang/zh_CN.lang");
         assertTrue("en_US.lang keys should be >= 200, got " + en.size(), en.size() >= 200);
         assertTrue("zh_CN.lang keys should be >= 200, got " + zh.size(), zh.size() >= 200);
         assertTrue(en.containsKey("numen.voice.disabled"));
@@ -123,18 +123,18 @@ public final class ClientFoundationTest {
         assertFalse(disabled.isBlank());
         assertFalse("numen.voice.disabled".equals(disabled));
 
-        try (InputStream gear = ClientFoundationTest.class.getResourceAsStream("/assets/numen/icons/gear.svg")) {
+        try (InputStream gear = ClientFoundationTest.class.getResourceAsStream("/assets/numennh/icons/gear.svg")) {
             assertNotNull("gear.svg missing", gear);
             SvgIcon icon = SvgIcon.parse(gear);
             assertTrue(icon.viewWidth() > 0f);
             assertTrue(icon.viewHeight() > 0f);
             assertFalse(icon.pieces().isEmpty());
         }
-        try (InputStream up = ClientFoundationTest.class.getResourceAsStream("/assets/numen/icons/up.svg")) {
+        try (InputStream up = ClientFoundationTest.class.getResourceAsStream("/assets/numennh/icons/up.svg")) {
             assertNotNull("up.svg missing", up);
             assertTrue(up.readAllBytes().length > 0);
         }
-        try (InputStream white = ClientFoundationTest.class.getResourceAsStream("/assets/numen/textures/gui/white.png")) {
+        try (InputStream white = ClientFoundationTest.class.getResourceAsStream("/assets/numennh/textures/gui/white.png")) {
             assertNotNull("white.png missing", white);
             BufferedImage img = ImageIO.read(white);
             assertNotNull("white.png unreadable", img);

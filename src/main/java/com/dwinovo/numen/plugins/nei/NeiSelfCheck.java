@@ -2,7 +2,7 @@ package com.dwinovo.numen.plugins.nei;
 
 import java.util.Optional;
 
-import com.dwinovo.numen.NumenMod;
+import com.hepdd.numen.NumenMod;
 import com.dwinovo.numen.api.knowledge.InfoPage;
 import com.dwinovo.numen.api.knowledge.RecipePage;
 import com.dwinovo.numen.api.plugin.ClientMods;

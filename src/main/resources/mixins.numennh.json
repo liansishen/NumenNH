@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "minVersion": "0.8.5-GTNH",
+  "package": "com.hepdd.numen.mixin",
+  "refmap": "mixins.numennh.refmap.json",
+  "target": "@env(DEFAULT)",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PlayerListRespawnMixin",
+    "MinecraftServerSaveMixin",
+    "ServerPlayerGameModeHarvestMixin",
+    "ServerLevelHarvestMixin",
+    "ItemEntityTouchMixin",
+    "FishingHookAccessor",
+    "ServerLevelBlockChangeMixin"
+  ],
+  "client": [],
+  "server": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

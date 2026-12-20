@@ -1,6 +1,6 @@
 package com.dwinovo.numen.plugins.minecraft.plugins;
 
-import com.dwinovo.numen.NumenMod;
+import com.hepdd.numen.NumenMod;
 import com.dwinovo.numen.api.platform.Services;
 
 /**

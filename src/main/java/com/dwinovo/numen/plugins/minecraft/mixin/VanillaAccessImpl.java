@@ -8,7 +8,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.world.World;
 
-import com.dwinovo.numen.mixin.FishingHookAccessor;
+import com.hepdd.numen.mixin.FishingHookAccessor;
 import com.dwinovo.numen.plugins.minecraft.platform.IVanillaAccess;
 
 /**

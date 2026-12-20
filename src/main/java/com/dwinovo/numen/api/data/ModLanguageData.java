@@ -730,7 +730,7 @@ public final class ModLanguageData {
         adder.add(Keys.KEY_TALK_COMPANION, "Talk to Companion");
         adder.add(Keys.KEY_COMPANION_WHEEL, "Companion Wheel (hold)");
         adder.add(Keys.KEY_QUICK_VOICE, "Quick Voice (hold)");
-        adder.add(Keys.KEY_CATEGORY_NUMEN, "Numen");
+        adder.add(Keys.KEY_CATEGORY_NUMEN, "NumenNH");
 
         // --- consolidated into the datagen source (persona / mcp / reasoning / tabs / status ...) ---
         adder.add("numen.tab.settings", "Settings");
@@ -1517,7 +1517,7 @@ public final class ModLanguageData {
         adder.add(Keys.CMD_SKILLS, "Turn skills on and off");
         adder.add(Keys.CMD_SKILLS_TITLE, "Skills   ↑↓ select · Enter toggles · Esc back");
         adder.add(Keys.CMD_SKILLS_EMPTY, "(no skills yet)");
-        adder.add(Keys.CMD_SKILLS_EMPTY_HINT, "Put a folder with a SKILL.md into config/numen/client/library/skills/<namespace>/");
+        adder.add(Keys.CMD_SKILLS_EMPTY_HINT, "Put a folder with a SKILL.md into config/numennh/client/library/skills/<namespace>/");
         adder.add(Keys.CMD_USAGE, "Token usage");
         adder.add(Keys.USAGE_TITLE, "Token usage   Esc back");
         adder.add(Keys.USAGE_NONE, "No usage yet");
@@ -2051,7 +2051,7 @@ public final class ModLanguageData {
         adder.add(Keys.VOICE_SUMMON_LABEL,   "声线");
         adder.add(Keys.VOICE_LIST_META,      "%s · %s · 音量 %s");
     
-        adder.add(Keys.KEY_CATEGORY_NUMEN,              "Numen");
+        adder.add(Keys.KEY_CATEGORY_NUMEN,              "NumenNH");
         adder.add(Keys.GUI_INLINE_NEED_KEY,             "请先填写密钥");
         adder.add(Keys.GUI_INLINE_NEED_URL,             "请先填写接口地址");
         adder.add(Keys.GUI_INLINE_REQUIRED,             "必填");
@@ -2355,7 +2355,7 @@ public final class ModLanguageData {
         adder.add(Keys.CMD_SKILLS, "技能开关");
         adder.add(Keys.CMD_SKILLS_TITLE, "技能   ↑↓ 选择 · 回车开关 · Esc 返回");
         adder.add(Keys.CMD_SKILLS_EMPTY, "(还没有技能)");
-        adder.add(Keys.CMD_SKILLS_EMPTY_HINT, "往 config/numen/client/library/skills/<命名空间>/ 放一个带 SKILL.md 的目录");
+        adder.add(Keys.CMD_SKILLS_EMPTY_HINT, "往 config/numennh/client/library/skills/<命名空间>/ 放一个带 SKILL.md 的目录");
         adder.add(Keys.CMD_USAGE, "看 token 账");
         adder.add(Keys.USAGE_TITLE, "Token 账   Esc 返回");
         adder.add(Keys.USAGE_NONE, "还没有用量记录");

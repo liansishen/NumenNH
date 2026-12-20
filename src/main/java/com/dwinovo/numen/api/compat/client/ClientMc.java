@@ -220,7 +220,7 @@ public final class ClientMc {
             return loaded;
         }
         Map<String, String> map = new HashMap<>();
-        try (InputStream in = ClientMc.class.getResourceAsStream("/assets/numen/lang/en_US.lang")) {
+        try (InputStream in = ClientMc.class.getResourceAsStream("/assets/numennh/lang/en_US.lang")) {
             if (in != null) {
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                     String line;
