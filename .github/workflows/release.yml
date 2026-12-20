@@ -28,8 +28,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure Gradle wrapper is executable
-        run: chmod +x gradlew
+      - name: Verify clean working tree
+        run: |
+          git status --short
+          if [ "${{ github.event_name }}" = "push" ] && [ -n "$(git status --porcelain)" ]; then
+            echo "Working tree must be clean before building a tag release." >&2
+            exit 1
+          fi
 
       - name: Build and run all unit tests
         run: ./gradlew --no-configuration-cache clean check build
