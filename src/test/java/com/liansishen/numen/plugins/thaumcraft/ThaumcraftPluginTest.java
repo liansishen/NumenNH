@@ -9,6 +9,7 @@ import static org.junit.Assert.fail;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.Test;
 
@@ -16,6 +17,9 @@ import com.liansishen.numen.api.sdk.ApiFunction;
 import com.liansishen.numen.api.sdk.ApiRegistry;
 import com.liansishen.numen.api.sdk.ApiTester;
 import com.liansishen.numen.plugins.thaumcraft.ThaumcraftLogic.CruciblePlanEstimate;
+import com.liansishen.numen.plugins.thaumcraft.ThaumcraftResearchSolver.Cell;
+import com.liansishen.numen.plugins.thaumcraft.ThaumcraftResearchSolver.InfusionStabilityEstimate;
+import com.liansishen.numen.plugins.thaumcraft.ThaumcraftResearchSolver.SolveResult;
 import com.liansishen.numen.script.ApiError;
 import com.liansishen.numen.script.ErrorKind;
 
@@ -101,6 +105,149 @@ public class ThaumcraftPluginTest {
     }
 
     @Test
+    public void validatesPhase2Arguments() {
+        assertEquals(5, ThaumcraftLogic.normalizeMaxInstability(Optional.empty()));
+        assertEquals(0, ThaumcraftLogic.normalizeMaxInstability(Optional.of(0)));
+        assertEquals(100, ThaumcraftLogic.normalizeMaxInstability(Optional.of(100)));
+        assertApiError(ErrorKind.BAD_ARGUMENT, () -> ThaumcraftLogic.normalizeMaxInstability(Optional.of(-1)));
+        assertApiError(ErrorKind.BAD_ARGUMENT, () -> ThaumcraftLogic.normalizeMaxInstability(Optional.of(101)));
+
+        assertEquals(120, ThaumcraftLogic.normalizeTimeoutSeconds(Optional.empty()));
+        assertEquals(5, ThaumcraftLogic.normalizeTimeoutSeconds(Optional.of(5)));
+        assertEquals(300, ThaumcraftLogic.normalizeTimeoutSeconds(Optional.of(300)));
+        assertApiError(ErrorKind.BAD_ARGUMENT, () -> ThaumcraftLogic.normalizeTimeoutSeconds(Optional.of(4)));
+        assertApiError(ErrorKind.BAD_ARGUMENT, () -> ThaumcraftLogic.normalizeTimeoutSeconds(Optional.of(301)));
+
+        assertEquals("fill_phial", ThaumcraftLogic.normalizeTransferMode("fill_phial"));
+        assertEquals("empty_phial", ThaumcraftLogic.normalizeTransferMode("EMPTY_PHIAL"));
+        assertApiError(ErrorKind.BAD_ARGUMENT, () -> ThaumcraftLogic.normalizeTransferMode("teleport"));
+
+        for (String act : List.of(
+            "toggle_valve", "open_valve", "close_valve", "set_label", "clear_label", "set_filter", "clear_filter")) {
+            assertEquals(act, ThaumcraftLogic.normalizeConfigureAction(act));
+        }
+        assertApiError(ErrorKind.BAD_ARGUMENT, () -> ThaumcraftLogic.normalizeConfigureAction("explode"));
+
+        assertEquals("put", ThaumcraftLogic.normalizePedestalAction("put"));
+        assertEquals("take", ThaumcraftLogic.normalizePedestalAction("TAKE"));
+        assertApiError(ErrorKind.BAD_ARGUMENT, () -> ThaumcraftLogic.normalizePedestalAction("eat"));
+    }
+
+    @Test
+    public void solvesHexGridAndRespectsBudgetAndDiscovery() {
+        Map<String, Set<String>> graph = Map.of(
+            "ignis", Set.of("lux", "potentia"),
+            "aer", Set.of("lux"),
+            "ordo", Set.of("potentia"),
+            "lux", Set.of("ignis", "aer"),
+            "potentia", Set.of("ignis", "ordo"),
+            "aqua", Set.of("victus"),
+            "victus", Set.of("aqua", "terra"),
+            "terra", Set.of("victus"));
+
+        // 1. 2 锚点直连（ignis -- lux -- aer）
+        List<Cell> simple = List.of(
+            new Cell(0, 0, 1, "ignis"),
+            new Cell(1, 0, 0, null),
+            new Cell(2, 0, 1, "aer"));
+        SolveResult resSimple = ThaumcraftResearchSolver.solve(simple, graph, Map.of("lux", 2, "ignis", 2, "aer", 2));
+        assertTrue(resSimple.solved());
+        assertEquals(1, resSimple.placements().size());
+        assertEquals("lux", resSimple.placements().get(0).aspect());
+        assertEquals(Integer.valueOf(1), resSimple.spentAspects().get("lux"));
+
+        // 2. 3 锚点多分量连通 + 绕开不连通障碍（1,0 已被不连通的 terra 占据）
+        List<Cell> detourAndMulti = List.of(
+            new Cell(0, 0, 1, "ignis"),
+            new Cell(1, 0, 2, "terra"),
+            new Cell(0, 1, 0, null),
+            new Cell(1, 1, 0, null),
+            new Cell(2, 0, 1, "aer"),
+            new Cell(2, -1, 0, null),
+            new Cell(2, -2, 0, null),
+            new Cell(1, -1, 0, null),
+            new Cell(0, -1, 0, null),
+            new Cell(-1, 0, 1, "ordo"));
+        SolveResult resMulti = ThaumcraftResearchSolver.solve(
+            detourAndMulti,
+            graph,
+            Map.of("ignis", 5, "aer", 5, "ordo", 5, "lux", 5, "potentia", 5));
+        assertTrue("expected 3-anchor detour solve, got: " + resMulti.reason(), resMulti.solved());
+        assertTrue(resMulti.placements().size() >= 2);
+        assertFalse(resMulti.placements().stream().anyMatch(p -> p.q() == 1 && p.r() == 0));
+
+        // 3. 稀缺预算：路径依赖的 lux 点数为 0 时必须诊断失败
+        SolveResult resNoBudget = ThaumcraftResearchSolver.solve(simple, graph, Map.of("ignis", 5, "aer", 5));
+        assertFalse(resNoBudget.solved());
+        assertTrue(resNoBudget.reason().contains("no valid aspect chain"));
+
+        // 4. 未知锚点要素拒绝求解
+        List<Cell> unknownAnchor = List.of(
+            new Cell(0, 0, 1, "ignis"),
+            new Cell(1, 0, 0, null),
+            new Cell(2, 0, 1, "auram"));
+        SolveResult resUnknown = ThaumcraftResearchSolver.solve(unknownAnchor, graph, Map.of("ignis", 5, "lux", 5));
+        assertFalse(resUnknown.solved());
+        assertTrue(resUnknown.reason().contains("not yet discovered"));
+
+        // 5. 已连通锚点返回 0 落子
+        List<Cell> already = List.of(
+            new Cell(0, 0, 1, "ignis"),
+            new Cell(1, 0, 1, "lux"));
+        SolveResult resAlready = ThaumcraftResearchSolver.solve(already, graph, Map.of());
+        assertTrue(resAlready.solved());
+        assertTrue(resAlready.placements().isEmpty());
+    }
+
+    @Test
+    public void evaluatesInfusionStabilityAndAsymmetry() {
+        // 完全对称无稳定物
+        InfusionStabilityEstimate balanced = ThaumcraftResearchSolver.evaluateInfusionStability(
+            0, 4, 0,
+            Set.of("2,4,0", "-2,4,0"),
+            Set.of("2,4,0", "-2,4,0"),
+            Set.of(),
+            3);
+        assertEquals(0, balanced.symmetry());
+        assertEquals(0, balanced.unmatchedPedestals());
+        assertEquals(0, balanced.unmatchedPedestalItems());
+        assertEquals(3, balanced.effectiveInstability());
+        assertTrue(balanced.asymmetricCoords().isEmpty());
+
+        // 单边不对称且含物品基座：+2 (基座) +1 (物品) = +3
+        InfusionStabilityEstimate asym = ThaumcraftResearchSolver.evaluateInfusionStability(
+            0, 4, 0,
+            Set.of("2,4,0"),
+            Set.of("2,4,0"),
+            Set.of(),
+            2);
+        assertEquals(3, asym.symmetry());
+        assertEquals(1, asym.unmatchedPedestals());
+        assertEquals(1, asym.unmatchedPedestalItems());
+        assertEquals(5, asym.effectiveInstability());
+        assertEquals(List.of("2,4,0"), asym.asymmetricCoords());
+
+        // 12 对对称稳定物（24 个头颅）=> stabilizerDelta = -24 => -24/10 = -2
+        Set<String> stabs = new java.util.TreeSet<>();
+        for (int i = 1; i <= 12; i++) {
+            int dx = 4 + (i % 4);
+            int dz = 1 + (i / 4);
+            stabs.add(dx + ",4," + dz);
+            stabs.add((-dx) + ",4," + (-dz));
+        }
+        InfusionStabilityEstimate stabilized = ThaumcraftResearchSolver.evaluateInfusionStability(
+            0, 4, 0,
+            Set.of("2,4,0", "-2,4,0"),
+            Set.of("2,4,0", "-2,4,0"),
+            stabs,
+            3);
+        assertEquals(12, stabilized.stabilizerPairs());
+        assertEquals(0, stabilized.unmatchedStabilizers());
+        assertEquals(-2, stabilized.symmetry());
+        assertEquals(1, stabilized.effectiveInstability());
+    }
+
+    @Test
     public void registersServerFunctionsAndPassesApiLint() {
         NumenThaumcraft.install();
 
@@ -116,7 +263,19 @@ public class ThaumcraftPluginTest {
             "thaumcraft.arcane_craft",
             "thaumcraft.crucible",
             "thaumcraft.crucible_fill_water",
-            "thaumcraft.crucible_craft");
+            "thaumcraft.crucible_craft",
+            "thaumcraft.research_table",
+            "thaumcraft.create_research_note",
+            "thaumcraft.combine_aspects",
+            "thaumcraft.research_solve",
+            "thaumcraft.duplicate_research",
+            "thaumcraft.essentia_network",
+            "thaumcraft.essentia_smelt",
+            "thaumcraft.essentia_transfer",
+            "thaumcraft.essentia_configure",
+            "thaumcraft.infusion_altar",
+            "thaumcraft.pedestal",
+            "thaumcraft.infusion_start");
         for (String name : expected) {
             ApiFunction fn = ApiRegistry.function(name);
             assertNotNull("missing registered function: " + name, fn);

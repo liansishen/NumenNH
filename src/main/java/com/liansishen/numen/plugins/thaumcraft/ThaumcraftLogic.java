@@ -28,11 +28,22 @@ final class ThaumcraftLogic {
     static final int MAX_MIN_KEEP = 1000;
     static final int DEFAULT_MAX_FLUX = 0;
     static final int MAX_MAX_FLUX = 200;
+    static final int DEFAULT_MAX_INSTABILITY = 5;
+    static final int MAX_MAX_INSTABILITY = 100;
+    static final int DEFAULT_TIMEOUT_SECONDS = 120;
+    static final int MIN_TIMEOUT_SECONDS = 5;
+    static final int MAX_TIMEOUT_SECONDS = 300;
     static final int CRUCIBLE_MAX_TAGS = 100;
     static final int CRUCIBLE_BOIL_HEAT = 151;
     static final int CRUCIBLE_WATER_PER_CRAFT_MB = 50;
 
     private static final Set<String> RECIPE_TYPES = Set.of("all", "arcane", "crucible", "infusion");
+    private static final Set<String> TRANSFER_MODES = Set.of("fill_phial", "empty_phial");
+    private static final Set<String> CONFIGURE_ACTIONS = Set.of(
+        "toggle_valve", "open_valve", "close_valve",
+        "set_label", "clear_label",
+        "set_filter", "clear_filter");
+    private static final Set<String> PEDESTAL_ACTIONS = Set.of("put", "take");
 
     private ThaumcraftLogic() {}
 
@@ -105,6 +116,61 @@ final class ThaumcraftLogic {
                 null);
         }
         return val;
+    }
+
+    static int normalizeMaxInstability(Optional<Integer> raw) {
+        int val = raw.orElse(DEFAULT_MAX_INSTABILITY);
+        if (val < 0 || val > MAX_MAX_INSTABILITY) {
+            throw new ApiError(
+                ErrorKind.BAD_ARGUMENT,
+                "max_instability must be between 0 and " + MAX_MAX_INSTABILITY + "; got " + val,
+                null);
+        }
+        return val;
+    }
+
+    static int normalizeTimeoutSeconds(Optional<Integer> raw) {
+        int val = raw.orElse(DEFAULT_TIMEOUT_SECONDS);
+        if (val < MIN_TIMEOUT_SECONDS || val > MAX_TIMEOUT_SECONDS) {
+            throw new ApiError(
+                ErrorKind.BAD_ARGUMENT,
+                "timeout_seconds must be between " + MIN_TIMEOUT_SECONDS + " and " + MAX_TIMEOUT_SECONDS + "; got " + val,
+                null);
+        }
+        return val;
+    }
+
+    static String normalizeTransferMode(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!TRANSFER_MODES.contains(v)) {
+            throw new ApiError(
+                ErrorKind.BAD_ARGUMENT,
+                "invalid transfer mode \"" + raw + "\": expected fill_phial or empty_phial",
+                null);
+        }
+        return v;
+    }
+
+    static String normalizeConfigureAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!CONFIGURE_ACTIONS.contains(v)) {
+            throw new ApiError(
+                ErrorKind.BAD_ARGUMENT,
+                "invalid configure action \"" + raw + "\": expected one of " + CONFIGURE_ACTIONS,
+                null);
+        }
+        return v;
+    }
+
+    static String normalizePedestalAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!PEDESTAL_ACTIONS.contains(v)) {
+            throw new ApiError(
+                ErrorKind.BAD_ARGUMENT,
+                "invalid pedestal action \"" + raw + "\": expected put or take",
+                null);
+        }
+        return v;
     }
 
     static String normalizeRecipeType(Optional<String> raw) {

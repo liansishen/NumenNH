@@ -25,9 +25,11 @@ public final class NumenThaumcraft {
             }
             numen.guide(ThaumcraftGuide.TEXT);
             numen.taskRunner(ThaumcraftActionTaskRecord.class, ThaumcraftActionTask::new);
+            numen.taskRunner(ThaumcraftPhase2TaskRecord.class, ThaumcraftPhase2Task::new);
             numen.answer(Questions.ITEM, "thaumcraft_item", ThaumcraftDescribers.itemDescriber());
             numen.answer(Questions.BLOCK, "thaumcraft_block", ThaumcraftDescribers.blockDescriber());
             numen.api(NumenThaumcraftApi.class);
+            numen.api(NumenThaumcraftPhase2Api.class);
         });
     }
 }

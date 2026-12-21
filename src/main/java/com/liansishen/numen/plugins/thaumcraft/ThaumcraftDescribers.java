@@ -33,9 +33,14 @@ import thaumcraft.common.tiles.TileAlchemyFurnace;
 import thaumcraft.common.tiles.TileAlembic;
 import thaumcraft.common.tiles.TileArcaneWorkbench;
 import thaumcraft.common.tiles.TileCrucible;
+import thaumcraft.common.tiles.TileEssentiaReservoir;
 import thaumcraft.common.tiles.TileInfusionMatrix;
 import thaumcraft.common.tiles.TileJarFillable;
 import thaumcraft.common.tiles.TilePedestal;
+import thaumcraft.common.tiles.TileResearchTable;
+import thaumcraft.common.tiles.TileTube;
+import thaumcraft.common.tiles.TileTubeFilter;
+import thaumcraft.common.tiles.TileTubeValve;
 
 /**
  * 神秘时代（Thaumcraft 4）物品与方块感知摘要回答者。
@@ -216,7 +221,7 @@ final class ThaumcraftDescribers {
     }
 
     public record ThaumcraftBlockSummary(
-        @Doc("Thaumcraft block kind: node, arcane_workbench, crucible, jar, alchemy_furnace, alembic, pedestal, or infusion_matrix.") String tcKind,
+        @Doc("Thaumcraft block kind: node, arcane_workbench, crucible, research_table, jar, essentia_reservoir, essentia_tube, alchemy_furnace, alembic, pedestal, or infusion_matrix.") String tcKind,
         @Doc("Aura node type (visible with Thaumometer or Revealer).") Optional<String> tcNodeType,
         @Doc("Aura node modifier (visible with Thaumometer or Revealer).") Optional<String> tcNodeModifier,
         @Doc("True when exact aspect details are hidden because you are not wearing Goggles of Revealing.") Optional<Boolean> tcDetailsHidden,
@@ -229,12 +234,17 @@ final class ThaumcraftDescribers {
         @Doc("Water tank capacity of a crucible (mB).") Optional<Integer> tcWaterCapacityMb,
         @Doc("Current crucible heat (boils at 151+).") Optional<Integer> tcHeat,
         @Doc("True when the crucible is boiling and ready for alchemy.") Optional<Boolean> tcBoiling,
-        @Doc("Essentia label/filter on a jar or alembic.") Optional<String> tcEssentiaFilter,
+        @Doc("Essentia label/filter on a jar, alembic, or filter tube.") Optional<String> tcEssentiaFilter,
         @Doc("True when a jar is a void jar.") Optional<Boolean> tcVoidJar,
         @Doc("True when an alchemy furnace is actively burning fuel.") Optional<Boolean> tcBurning,
         @Doc("Item key currently resting on an infusion pedestal.") Optional<String> tcPedestalItem,
         @Doc("True when an infusion matrix is validly assembled/active.") Optional<Boolean> tcActive,
-        @Doc("True when an infusion matrix is currently running an infusion.") Optional<Boolean> tcCrafting) {}
+        @Doc("True when an infusion matrix is currently running an infusion.") Optional<Boolean> tcCrafting,
+        @Doc("Remaining ink uses of scribing tools in a research table.") Optional<Integer> tcScribeUsesLeft,
+        @Doc("Research key on notes placed in a research table.") Optional<String> tcNoteKey,
+        @Doc("True when research notes in a research table are completed.") Optional<Boolean> tcNoteComplete,
+        @Doc("True when an essentia valve tube currently allows flow.") Optional<Boolean> tcAllowFlow,
+        @Doc("Current venting timer (> 0 means clogged/venting essentia tube).") Optional<Integer> tcVenting) {}
 
     private static ThaumcraftBlockSummary describeBlock(NumenPlayer her, BlockPos pos) {
         WorldServer world = her.getServerForPlayer();
@@ -262,7 +272,8 @@ final class ThaumcraftDescribers {
                 Optional.of(scanned), cur, base,
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         }
 
         if (te instanceof TileArcaneWorkbench wb) {
@@ -276,7 +287,8 @@ final class ThaumcraftDescribers {
                 Optional.of(hasWand), res,
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         }
 
         if (te instanceof TileCrucible crucible) {
@@ -294,7 +306,36 @@ final class ThaumcraftDescribers {
                 Optional.empty(), Optional.empty(),
                 Optional.of(water), Optional.of(cap), Optional.of(heat), Optional.of(boiling),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+        }
+
+        if (te instanceof TileResearchTable rt) {
+            ItemStack scribe = rt.getStackInSlot(0);
+            Optional<Integer> usesLeft = (!Stacks.isEmpty(scribe) && scribe.getItem() instanceof IScribeTools && scribe.getMaxDamage() > 0)
+                ? Optional.of(Math.max(0, scribe.getMaxDamage() - scribe.getItemDamage()))
+                : Optional.empty();
+            ItemStack note = rt.getStackInSlot(1);
+            Optional<String> noteKey = Optional.empty();
+            Optional<Boolean> noteComplete = Optional.empty();
+            if (!Stacks.isEmpty(note) && note.getItem() instanceof ItemResearchNotes) {
+                ResearchNoteData data = ResearchManager.getData(note);
+                if (data != null) {
+                    if (data.key != null && !data.key.isEmpty()) {
+                        noteKey = Optional.of(data.key);
+                    }
+                    noteComplete = Optional.of(data.isComplete());
+                } else {
+                    noteComplete = Optional.of(note.getItemDamage() >= 64);
+                }
+            }
+            return new ThaumcraftBlockSummary(
+                "research_table", Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                usesLeft, noteKey, noteComplete, Optional.empty(), Optional.empty());
         }
 
         if (te instanceof TileJarFillable jar) {
@@ -309,7 +350,40 @@ final class ThaumcraftDescribers {
                 Optional.empty(), aspects, Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), filter, Optional.of(isVoid),
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+        }
+
+        if (te instanceof TileEssentiaReservoir reservoir) {
+            Optional<Map<String, Integer>> aspects = seeDetails
+                ? Optional.of(ThaumcraftLookups.aspectMapFromList(reservoir.essentia))
+                : Optional.empty();
+            return new ThaumcraftBlockSummary(
+                "essentia_reservoir", Optional.empty(), Optional.empty(),
+                seeDetails ? Optional.empty() : Optional.of(Boolean.TRUE),
+                Optional.empty(), aspects, Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+        }
+
+        if (te instanceof TileTube tube) {
+            Optional<Boolean> allowFlow = te instanceof TileTubeValve valve
+                ? Optional.of(valve.allowFlow)
+                : Optional.empty();
+            Optional<String> filter = (te instanceof TileTubeFilter ft && ft.aspectFilter != null)
+                ? Optional.of(ft.aspectFilter.getTag())
+                : Optional.empty();
+            int vent = ThaumcraftPhase2Lookups.readTubeVenting(tube);
+            Optional<Integer> venting = vent > 0 ? Optional.of(vent) : Optional.empty();
+            return new ThaumcraftBlockSummary(
+                "essentia_tube", Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), filter, Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), allowFlow, venting);
         }
 
         if (te instanceof TileAlchemyFurnace furnace) {
@@ -322,7 +396,8 @@ final class ThaumcraftDescribers {
                 Optional.empty(), aspects, Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.of(furnace.isBurning()), Optional.empty(), Optional.empty(), Optional.empty());
+                Optional.of(furnace.isBurning()), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         }
 
         if (te instanceof TileAlembic alembic) {
@@ -336,7 +411,8 @@ final class ThaumcraftDescribers {
                 Optional.empty(), aspects, Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), filter, Optional.empty(),
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         }
 
         if (te instanceof TilePedestal pedestal) {
@@ -347,7 +423,8 @@ final class ThaumcraftDescribers {
                 Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), key, Optional.empty(), Optional.empty());
+                Optional.empty(), key, Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         }
 
         if (te instanceof TileInfusionMatrix matrix) {
@@ -356,7 +433,8 @@ final class ThaumcraftDescribers {
                 Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.empty(), Optional.of(matrix.active), Optional.of(matrix.crafting));
+                Optional.empty(), Optional.empty(), Optional.of(matrix.active), Optional.of(matrix.crafting),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         }
 
         return null;

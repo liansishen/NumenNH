@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -43,29 +44,44 @@ import thaumcraft.api.ThaumcraftApi;
 import thaumcraft.api.aspects.Aspect;
 import thaumcraft.api.aspects.AspectList;
 import thaumcraft.api.crafting.CrucibleRecipe;
+import thaumcraft.api.crafting.InfusionRecipe;
 import thaumcraft.api.crafting.ShapedArcaneRecipe;
 import thaumcraft.api.crafting.ShapelessArcaneRecipe;
 import thaumcraft.api.nodes.NodeType;
 import thaumcraft.api.research.ResearchCategories;
+import thaumcraft.api.research.ResearchCategoryList;
 import thaumcraft.api.research.ResearchItem;
 import thaumcraft.common.Thaumcraft;
 import thaumcraft.common.config.ConfigBlocks;
 import thaumcraft.common.config.ConfigItems;
+import thaumcraft.common.items.ItemEssence;
+import thaumcraft.common.items.ItemResearchNotes;
 import thaumcraft.common.items.wands.ItemWandCasting;
+import thaumcraft.common.lib.research.PlayerKnowledge;
 import thaumcraft.common.lib.research.ResearchManager;
 import thaumcraft.common.lib.research.ResearchNoteData;
+import thaumcraft.common.tiles.TileAlchemyFurnace;
+import thaumcraft.common.tiles.TileAlembic;
 import thaumcraft.common.tiles.TileArcaneWorkbench;
 import thaumcraft.common.tiles.TileCrucible;
+import thaumcraft.common.tiles.TileInfusionMatrix;
+import thaumcraft.common.tiles.TileInfusionPillar;
+import thaumcraft.common.tiles.TileJarFillable;
 import thaumcraft.common.tiles.TileNode;
+import thaumcraft.common.tiles.TilePedestal;
+import thaumcraft.common.tiles.TileResearchTable;
+import thaumcraft.common.tiles.TileTubeFilter;
+import thaumcraft.common.tiles.TileTubeValve;
 
 /**
- * Thaumcraft 4 Phase 1 实机端到端自检器：仅在 {@code ClientPocRunner} 的 {@code autocheck} 模式下调用。
+ * Thaumcraft 4 Phase 1 + Phase 2 实机端到端自检器：仅在 {@code ClientPocRunner} 的 {@code autocheck} 模式下调用。
  * 验证脱敏感知、魔导透镜扫描、护目镜读数、安全充魔（min_keep=5）、奥术工作台（未解锁拦截 + 真实合成扣 Vis）、
- * 研究笔记右键学习以及坩埚（未解锁拦截 + 真实灌水退空桶 + 沸腾防 Flux 炼金产 Nitor）。
+ * 研究笔记右键学习、坩埚（未解锁拦截 + 真实灌水退空桶 + 沸腾防 Flux 炼金产 Nitor）、
+ * 研究台（要素合成 + 制笔记 + 自动求解 + 复制 + 学习解锁）、源质蒸馏/管网与注魔祭坛稳定度及安全注魔。
  */
 public final class ThaumcraftSelfCheck {
 
-    private static final long PHASE_TIMEOUT_MS = 90_000L;
+    private static final long PHASE_TIMEOUT_MS = 120_000L;
 
     private static final ClientTransport NOOP_TRANSPORT = new ClientTransport() {
         @Override
@@ -82,6 +98,10 @@ public final class ThaumcraftSelfCheck {
         WAIT_PHASE1,
         SETUP_PHASE2,
         WAIT_PHASE2,
+        SETUP_PHASE3,
+        WAIT_PHASE3,
+        SETUP_PHASE4,
+        WAIT_PHASE4,
         CLEANUP,
         DONE
     }
@@ -116,6 +136,33 @@ public final class ThaumcraftSelfCheck {
     private static String crucibleItemsLua = "{}";
     private static String crucibleCatLua = "minecraft:glowstone_dust";
     private static int crucibleMaxFlux = 40;
+
+    // Phase 2 (Stage 3/4) fixtures
+    private static int arenaOx;
+    private static int arenaOy;
+    private static int arenaOz;
+    private static BlockPos rtPos;
+    private static BlockPos furnacePos;
+    private static BlockPos alembicPos;
+    private static BlockPos valvePos;
+    private static BlockPos filterPos;
+    private static BlockPos jarAPos;
+    private static BlockPos jarBPos;
+    private static BlockPos matrixPos;
+    private static BlockPos centerPedPos;
+    private static final List<BlockPos> asymPedPositions = new ArrayList<>();
+    private static final List<BlockPos> infusionJarPositions = new ArrayList<>();
+    private static final List<BlockPos> outerPedPositions = new ArrayList<>();
+    private static final List<String> infusionCompKeys = new ArrayList<>();
+    private static String combineAspect1 = "ignis";
+    private static String combineAspect2 = "aer";
+    private static String rtTargetKey;
+    private static String infusionCenterKey;
+    private static String infusionOutKey;
+    private static int infusionOutBaseCount;
+    private static int infusionEssentiaBefore;
+    private static int infusionBaseInst;
+    private static boolean phase2OutputsVerified;
 
     private ThaumcraftSelfCheck() {}
 
@@ -196,6 +243,52 @@ public final class ThaumcraftSelfCheck {
                 String rec = receipt.getAndSet(null);
                 if (rec != null) {
                     assertLuaOk("phase2", rec);
+                    phase = Phase.SETUP_PHASE3;
+                    phaseStartMs = System.currentTimeMillis();
+                }
+            }
+            case SETUP_PHASE3 -> {
+                serverOpPending = true;
+                ServerMainThread.execute(server, () -> {
+                    try {
+                        preparePhase3();
+                        launchPhase3();
+                        phase = Phase.WAIT_PHASE3;
+                        phaseStartMs = System.currentTimeMillis();
+                    } catch (Throwable t) {
+                        failure.set(t);
+                    } finally {
+                        serverOpPending = false;
+                    }
+                });
+            }
+            case WAIT_PHASE3 -> {
+                String rec = receipt.getAndSet(null);
+                if (rec != null) {
+                    assertLuaOk("phase3", rec);
+                    phase = Phase.SETUP_PHASE4;
+                    phaseStartMs = System.currentTimeMillis();
+                }
+            }
+            case SETUP_PHASE4 -> {
+                serverOpPending = true;
+                ServerMainThread.execute(server, () -> {
+                    try {
+                        preparePhase4();
+                        launchPhase4();
+                        phase = Phase.WAIT_PHASE4;
+                        phaseStartMs = System.currentTimeMillis();
+                    } catch (Throwable t) {
+                        failure.set(t);
+                    } finally {
+                        serverOpPending = false;
+                    }
+                });
+            }
+            case WAIT_PHASE4 -> {
+                String rec = receipt.getAndSet(null);
+                if (rec != null) {
+                    assertLuaOk("phase4", rec);
                     phase = Phase.CLEANUP;
                     phaseStartMs = System.currentTimeMillis();
                 }
@@ -235,11 +328,15 @@ public final class ThaumcraftSelfCheck {
         int ox = spawn.posX + 28;
         int oy = 4; // 超平坦地面 y=3，方块放置 y=4
         int oz = spawn.posZ + 12;
+        arenaOx = ox;
+        arenaOy = oy;
+        arenaOz = oz;
+        phase2OutputsVerified = false;
 
         savedBlocks.clear();
-        for (int y = oy - 1; y <= oy + 4; y++) {
-            for (int x = ox - 4; x <= ox + 8; x++) {
-                for (int z = oz - 4; z <= oz + 4; z++) {
+        for (int y = oy - 1; y <= oy + 6; y++) {
+            for (int x = ox - 4; x <= ox + 28; x++) {
+                for (int z = oz - 12; z <= oz + 12; z++) {
                     saveAndSet(x, y, z, y == oy - 1 ? Blocks.grass : Blocks.air, 0);
                 }
             }
@@ -627,6 +724,537 @@ public final class ThaumcraftSelfCheck {
         launchLua("thaumcraft-selfcheck-1", script);
     }
 
+    private static void preparePhase3() {
+        // 先校验 Phase 1/2 产物与节点 min_keep=5，避免后续清理背包耗材误删证据
+        if (world.getTileEntity(nodePos.x(), nodePos.y(), nodePos.z()) instanceof TileNode node) {
+            for (Map.Entry<String, Integer> e : ThaumcraftLookups.aspectMapFromList(node.getAspects()).entrySet()) {
+                if (e.getValue() < 5) {
+                    throw new AssertionError("node aspect " + e.getKey() + " violated min_keep=5: " + e.getValue());
+                }
+            }
+        }
+        int arcaneNow = countByItemKey(body.inventory.mainInventory, arcaneOpenOutKey);
+        if (arcaneNow <= arcaneOpenOutBaseCount) {
+            throw new AssertionError("expected exact arcane output " + arcaneOpenOutKey
+                + " > " + arcaneOpenOutBaseCount + ", got " + arcaneNow);
+        }
+        int nitorNow = countByItemKey(body.inventory.mainInventory, "Thaumcraft:ItemResource@1");
+        if (nitorNow < 1) {
+            throw new AssertionError("expected exact Nitor (Thaumcraft:ItemResource@1) >= 1, got " + nitorNow);
+        }
+        phase2OutputsVerified = true;
+
+        // 保留法杖与护目镜，其余背包格清空以便 Phase 3 完整放入夹具物品
+        for (int i = 0; i < body.inventory.mainInventory.length; i++) {
+            ItemStack st = body.inventory.mainInventory[i];
+            if (st != null && st.getItem() instanceof ItemWandCasting) {
+                continue;
+            }
+            body.inventory.mainInventory[i] = null;
+        }
+        if (body.inventory.armorInventory[3] == null) {
+            body.inventory.armorInventory[3] = new ItemStack(ConfigItems.itemGoggles, 1);
+        }
+
+        String pName = body.getCommandSenderName();
+        PlayerKnowledge pk = Thaumcraft.proxy.getPlayerKnowledge();
+        // 确认法杖在背包中
+        if (ThaumcraftLookups.findWandSlot(body.inventory, Optional.empty()) < 0) {
+            body.inventory.mainInventory[0] = testWand;
+        }
+
+        // ---- 区域 A：研究台 ----
+        rtPos = new BlockPos(arenaOx + 10, arenaOy, arenaOz);
+        world.setBlock(rtPos.x(), rtPos.y(), rtPos.z(), ConfigBlocks.blockTable, 2, 3);
+        if (!(world.getTileEntity(rtPos.x(), rtPos.y(), rtPos.z()) instanceof TileResearchTable)) {
+            throw new AssertionError("missing TileResearchTable at " + rtPos);
+        }
+
+        // 先挑 1 个真实注魔配方（避免研究台目标研究与其冲突）
+        InfusionRecipe pickedInfusion = pickSimpleInfusionRecipe(pName);
+        if (pickedInfusion == null) {
+            throw new AssertionError("no usable low-cost InfusionRecipe found in ThaumcraftApi");
+        }
+        String infResearch = pickedInfusion.getResearch() == null ? "" : pickedInfusion.getResearch();
+        if (!infResearch.isBlank()) {
+            ResearchManager.completeResearchUnsaved(pName, infResearch);
+            ResearchItem iri = ResearchCategories.getResearch(infResearch);
+            if (iri != null) {
+                if (iri.parents != null) {
+                    for (String pr : iri.parents) {
+                        ResearchManager.completeResearchUnsaved(pName, pr);
+                    }
+                }
+                if (iri.parentsHidden != null) {
+                    for (String pr : iri.parentsHidden) {
+                        ResearchManager.completeResearchUnsaved(pName, pr);
+                    }
+                }
+            }
+        }
+
+        // 发现 6 大基础要素并各补充充足点数
+        for (Aspect primal : Aspect.getPrimalAspects()) {
+            pk.addDiscoveredAspect(pName, primal);
+            pk.addAspectPool(pName, primal, (short) 25);
+        }
+        combineAspect1 = "ignis";
+        combineAspect2 = "aer";
+
+        // 挑选研究台目标研究：前置已满足、自身未解锁、非 auto/virtual/stub/lost、有 primary tag、有 tags（优先非 secondary 主研究）
+        String nitorKey = (nitorRecipe.key == null) ? "" : nitorRecipe.key;
+        rtTargetKey = null;
+        ResearchItem rtTargetItem = null;
+        ResearchItem rtFallbackSecondary = null;
+        for (ResearchCategoryList cat : ResearchCategories.researchCategories.values()) {
+            if (cat == null || cat.research == null) {
+                continue;
+            }
+            for (ResearchItem ri : cat.research.values()) {
+                if (ri == null || ri.key == null || ri.key.isBlank()) {
+                    continue;
+                }
+                if (ri.key.equals(nitorKey) || ri.key.equals(arcaneLockedKey)
+                    || ri.key.equals(arcaneOpenResearch) || ri.key.equals(infResearch)) {
+                    continue;
+                }
+                if (ri.isAutoUnlock() || ri.isVirtual() || ri.isStub() || ri.isLost()) {
+                    continue;
+                }
+                if (ri.getResearchPrimaryTag() == null) {
+                    continue;
+                }
+                if (ri.tags == null || ri.tags.size() <= 0 || ri.tags.size() > 6) {
+                    continue;
+                }
+                if (ResearchManager.isResearchComplete(pName, ri.key)) {
+                    continue;
+                }
+                if (!ResearchManager.doesPlayerHaveRequisites(pName, ri.key)) {
+                    continue;
+                }
+                if (!ri.isSecondary()) {
+                    rtTargetKey = ri.key;
+                    rtTargetItem = ri;
+                    break;
+                }
+                if (rtFallbackSecondary == null) {
+                    rtFallbackSecondary = ri;
+                }
+            }
+            if (rtTargetItem != null) {
+                break;
+            }
+        }
+        if (rtTargetItem == null && rtFallbackSecondary != null) {
+            rtTargetItem = rtFallbackSecondary;
+            rtTargetKey = rtFallbackSecondary.key;
+        }
+        if (rtTargetItem == null) {
+            throw new AssertionError("no solvable incomplete ResearchItem with satisfied requisites found");
+        }
+        // 为目标研究的 tags 及其递归父要素补充发现状态与研究点数（绝不提前解锁 rtTargetKey）
+        for (Aspect a : rtTargetItem.tags.getAspects()) {
+            if (a != null) {
+                grantAspectHierarchy(pName, pk, a, 20);
+            }
+        }
+        // 同时给一些常用一阶复合要素，确保求解器桥接路径顺畅
+        for (String tag : List.of("lux", "potentia", "motus", "tempestas", "vacuos", "praecantatio", "auram", "victus")) {
+            Aspect a = Aspect.getAspect(tag);
+            if (a != null) {
+                grantAspectHierarchy(pName, pk, a, 12);
+            }
+        }
+
+        // ---- 区域 B：源质蒸馏与管网 ----
+        furnacePos = new BlockPos(arenaOx + 12, arenaOy, arenaOz + 5);
+        alembicPos = new BlockPos(arenaOx + 12, arenaOy + 1, arenaOz + 5);
+        valvePos = new BlockPos(arenaOx + 13, arenaOy + 1, arenaOz + 5);
+        filterPos = new BlockPos(arenaOx + 14, arenaOy + 1, arenaOz + 5);
+        jarAPos = new BlockPos(arenaOx + 15, arenaOy, arenaOz + 5);
+        jarBPos = new BlockPos(arenaOx + 16, arenaOy, arenaOz + 5);
+
+        world.setBlock(furnacePos.x(), furnacePos.y(), furnacePos.z(), ConfigBlocks.blockStoneDevice, 0, 3);
+        world.setBlock(alembicPos.x(), alembicPos.y(), alembicPos.z(), ConfigBlocks.blockMetalDevice, 1, 3);
+        world.setBlock(valvePos.x(), valvePos.y(), valvePos.z(), ConfigBlocks.blockTube, 1, 3);
+        world.setBlock(filterPos.x(), filterPos.y(), filterPos.z(), ConfigBlocks.blockTube, 3, 3);
+        world.setBlock(jarAPos.x(), jarAPos.y(), jarAPos.z(), ConfigBlocks.blockJar, 0, 3);
+        world.setBlock(jarBPos.x(), jarBPos.y(), jarBPos.z(), ConfigBlocks.blockJar, 0, 3);
+
+        if (!(world.getTileEntity(furnacePos.x(), furnacePos.y(), furnacePos.z()) instanceof TileAlchemyFurnace)) {
+            throw new AssertionError("missing TileAlchemyFurnace at " + furnacePos);
+        }
+        if (!(world.getTileEntity(alembicPos.x(), alembicPos.y(), alembicPos.z()) instanceof TileAlembic)) {
+            throw new AssertionError("missing TileAlembic at " + alembicPos);
+        }
+        if (!(world.getTileEntity(valvePos.x(), valvePos.y(), valvePos.z()) instanceof TileTubeValve)) {
+            throw new AssertionError("missing TileTubeValve at " + valvePos);
+        }
+        if (!(world.getTileEntity(filterPos.x(), filterPos.y(), filterPos.z()) instanceof TileTubeFilter)) {
+            throw new AssertionError("missing TileTubeFilter at " + filterPos);
+        }
+        TileEntity jarATe = world.getTileEntity(jarAPos.x(), jarAPos.y(), jarAPos.z());
+        if (!(jarATe instanceof TileJarFillable jarA)) {
+            throw new AssertionError("missing TileJarFillable jarA at " + jarAPos);
+        }
+        jarA.addToContainer(Aspect.FIRE, 16);
+        jarA.markDirty();
+        world.markBlockForUpdate(jarAPos.x(), jarAPos.y(), jarAPos.z());
+        if (!(world.getTileEntity(jarBPos.x(), jarBPos.y(), jarBPos.z()) instanceof TileJarFillable)) {
+            throw new AssertionError("missing TileJarFillable jarB at " + jarBPos);
+        }
+
+        // ---- 区域 C：注魔祭坛 ----
+        int mx = arenaOx + 21;
+        int my = arenaOy + 2;
+        int mz = arenaOz;
+        matrixPos = new BlockPos(mx, my, mz);
+        centerPedPos = new BlockPos(mx, arenaOy, mz);
+        world.setBlock(mx, arenaOy, mz, ConfigBlocks.blockStoneDevice, 1, 3);
+        world.setBlock(mx + 1, arenaOy, mz + 1, ConfigBlocks.blockStoneDevice, 3, 3);
+        world.setBlock(mx + 1, arenaOy, mz - 1, ConfigBlocks.blockStoneDevice, 3, 3);
+        world.setBlock(mx - 1, arenaOy, mz + 1, ConfigBlocks.blockStoneDevice, 3, 3);
+        world.setBlock(mx - 1, arenaOy, mz - 1, ConfigBlocks.blockStoneDevice, 3, 3);
+        world.setBlock(mx, my, mz, ConfigBlocks.blockStoneDevice, 2, 3);
+
+        if (!(world.getTileEntity(mx, my, mz) instanceof TileInfusionMatrix matrix) || !matrix.validLocation()) {
+            throw new AssertionError("TileInfusionMatrix invalid at " + matrixPos);
+        }
+        if (!(world.getTileEntity(mx, arenaOy, mz) instanceof TilePedestal)) {
+            throw new AssertionError("missing center TilePedestal at " + centerPedPos);
+        }
+
+        // 12 对对称头颅（stabilizerPairs = 12, stabilizerDelta = -24 => symmetry = -2）
+        int[][] stabOffsets = {
+            {4, 2}, {4, 3}, {4, 4},
+            {5, 2}, {5, 3}, {5, 4},
+            {4, -2}, {4, -3}, {4, -4},
+            {5, -2}, {5, -3}, {5, -4}
+        };
+        for (int[] d : stabOffsets) {
+            world.setBlock(mx + d[0], arenaOy, mz + d[1], Blocks.skull, 1, 3);
+            world.setBlock(mx - d[0], arenaOy, mz - d[1], Blocks.skull, 1, 3);
+        }
+
+        // 对称外围基座
+        outerPedPositions.clear();
+        infusionCompKeys.clear();
+        ItemStack[] comps = pickedInfusion.getComponents();
+        int[][] pedOffsets = {
+            {2, 0}, {-2, 0},
+            {0, 2}, {0, -2},
+            {3, 0}, {-3, 0},
+            {0, 3}, {0, -3}
+        };
+        int pairCount = (comps.length + 1) / 2;
+        for (int p = 0; p < pairCount; p++) {
+            int[] a = pedOffsets[p * 2];
+            int[] b = pedOffsets[p * 2 + 1];
+            world.setBlock(mx + a[0], arenaOy, mz + a[1], ConfigBlocks.blockStoneDevice, 1, 3);
+            world.setBlock(mx + b[0], arenaOy, mz + b[1], ConfigBlocks.blockStoneDevice, 1, 3);
+            outerPedPositions.add(new BlockPos(mx + a[0], arenaOy, mz + a[1]));
+            outerPedPositions.add(new BlockPos(mx + b[0], arenaOy, mz + b[1]));
+        }
+
+        // 临时放置 2 个单边不对称空基座（+4 惩罚 + (-2) 稳定物 = +2 > 0，保证 max_instability=0 必被拦截）
+        asymPedPositions.clear();
+        BlockPos asym1 = new BlockPos(mx + 4, arenaOy, mz);
+        BlockPos asym2 = new BlockPos(mx + 5, arenaOy, mz);
+        world.setBlock(asym1.x(), asym1.y(), asym1.z(), ConfigBlocks.blockStoneDevice, 1, 3);
+        world.setBlock(asym2.x(), asym2.y(), asym2.z(), ConfigBlocks.blockStoneDevice, 1, 3);
+        asymPedPositions.add(asym1);
+        asymPedPositions.add(asym2);
+
+        // 源质罐阵列（距矩阵 5..8 格内，确保在 12 格抽取半径内）
+        infusionJarPositions.clear();
+        infusionEssentiaBefore = 0;
+        Map<String, Integer> reqEss = ThaumcraftLookups.aspectMapFromList(pickedInfusion.getAspects());
+        int jarIdx = 0;
+        for (Map.Entry<String, Integer> e : reqEss.entrySet()) {
+            Aspect a = Aspect.getAspect(e.getKey());
+            if (a == null || e.getValue() <= 0) {
+                continue;
+            }
+            int jx = mx - 4 + jarIdx;
+            int jz = mz + 6;
+            world.setBlock(jx, arenaOy, jz, ConfigBlocks.blockJar, 0, 3);
+            TileEntity jte = world.getTileEntity(jx, arenaOy, jz);
+            if (!(jte instanceof TileJarFillable jar)) {
+                throw new AssertionError("missing infusion source jar at " + jx + "," + arenaOy + "," + jz);
+            }
+            int fillAmt = Math.min(jar.maxAmount, Math.max(e.getValue() + 8, 32));
+            jar.addToContainer(a, fillAmt);
+            jar.markDirty();
+            world.markBlockForUpdate(jx, arenaOy, jz);
+            infusionJarPositions.add(new BlockPos(jx, arenaOy, jz));
+            infusionEssentiaBefore += fillAmt;
+            jarIdx++;
+        }
+
+        // 补给背包物品（全部先取 itemKey 再 addItemStackToInventory 并断言成功）
+        mustGiveItem(new ItemStack(ConfigItems.itemInkwell, 1, 0), "inkwell");
+        mustGiveItem(new ItemStack(Items.paper, 6), "paper");
+        mustGiveItem(new ItemStack(Items.dye, 6, 0), "ink_sac");
+        mustGiveItem(new ItemStack(Items.coal, 2), "coal");
+        mustGiveItem(new ItemStack(ConfigItems.itemEssence, 2, 0), "empty_phial");
+        mustGiveItem(new ItemStack(ConfigItems.itemResource, 2, 13), "blank_label");
+
+        ItemStack centerItem = pickedInfusion.getRecipeInput().copy();
+        if (centerItem.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
+            centerItem.setItemDamage(0);
+        }
+        centerItem.stackSize = 1;
+        infusionCenterKey = mustGiveItem(centerItem, "infusion_center");
+        for (ItemStack c : comps) {
+            ItemStack copy = c.copy();
+            if (copy.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
+                copy.setItemDamage(0);
+            }
+            copy.stackSize = 1;
+            infusionCompKeys.add(mustGiveItem(copy, "infusion_comp"));
+        }
+        ItemStack outStack = (ItemStack) pickedInfusion.getRecipeOutput();
+        infusionOutKey = ThaumcraftLookups.itemKey(outStack);
+        infusionOutBaseCount = countByItemKey(body.inventory.mainInventory, infusionOutKey);
+        infusionBaseInst = pickedInfusion.getInstability();
+
+        body.inventoryContainer.detectAndSendChanges();
+        body.inventory.markDirty();
+        NumenMod.LOG.info(
+            "[NUMEN-CLIENT-POC] Thaumcraft phase3 fixtures (rtPos={}, rtTarget={}, infResearch={}, infOut={}, infBaseInst={}, infEss={})",
+            rtPos, rtTargetKey, infResearch, infusionOutKey, infusionBaseInst, reqEss);
+    }
+
+    private static InfusionRecipe pickSimpleInfusionRecipe(String pName) {
+        InfusionRecipe tcEven = null;
+        InfusionRecipe anyEven = null;
+        String nitorKey = nitorRecipe.key == null ? "" : nitorRecipe.key;
+        for (Object raw : ThaumcraftApi.getCraftingRecipes()) {
+            if (!(raw instanceof InfusionRecipe ir)) {
+                continue;
+            }
+            if (!(ir.getRecipeOutput() instanceof ItemStack out) || out.getItem() == null) {
+                continue;
+            }
+            if (ir.getRecipeInput() == null || ir.getRecipeInput().getItem() == null) {
+                continue;
+            }
+            ItemStack[] comps = ir.getComponents();
+            if (comps == null || comps.length < 2 || comps.length > 6 || (comps.length % 2) != 0) {
+                continue;
+            }
+            AspectList asp = ir.getAspects();
+            if (asp == null || asp.visSize() <= 0 || asp.visSize() > 32) {
+                continue;
+            }
+            if (ir.getInstability() > 4) {
+                continue;
+            }
+            String res = ir.getResearch() == null ? "" : ir.getResearch();
+            if (res.equals(nitorKey) || res.equals(arcaneLockedKey) || res.equals(arcaneOpenResearch)) {
+                continue;
+            }
+            // 自校验归一化后的输入物品是否仍能被 TC4 matches 接受
+            ItemStack normCenter = ir.getRecipeInput().copy();
+            if (normCenter.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
+                normCenter.setItemDamage(0);
+            }
+            normCenter.stackSize = 1;
+            if (!InfusionRecipe.areItemStacksEqual(ir.getRecipeInput(), normCenter, true)) {
+                continue;
+            }
+            boolean allOk = true;
+            for (ItemStack c : comps) {
+                if (c == null || c.getItem() == null) {
+                    allOk = false;
+                    break;
+                }
+                ItemStack nc = c.copy();
+                if (nc.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
+                    nc.setItemDamage(0);
+                }
+                nc.stackSize = 1;
+                if (!InfusionRecipe.areItemStacksEqual(c, nc, true)) {
+                    allOk = false;
+                    break;
+                }
+            }
+            if (!allOk) {
+                continue;
+            }
+            String outKey = ThaumcraftLookups.itemKey(out);
+            if (outKey.startsWith("Thaumcraft:")) {
+                tcEven = ir;
+                break;
+            }
+            if (anyEven == null) {
+                anyEven = ir;
+            }
+        }
+        return tcEven != null ? tcEven : anyEven;
+    }
+
+    private static void grantAspectHierarchy(String pName, PlayerKnowledge pk, Aspect a, int points) {
+        if (a == null) {
+            return;
+        }
+        if (!a.isPrimal() && a.getComponents() != null) {
+            for (Aspect p : a.getComponents()) {
+                if (p != null) {
+                    grantAspectHierarchy(pName, pk, p, Math.max(8, points / 2));
+                }
+            }
+        }
+        pk.addDiscoveredAspect(pName, a);
+        int cur = pk.getAspectPoolFor(pName, a);
+        if (cur < points) {
+            pk.addAspectPool(pName, a, (short) (points - cur));
+        }
+    }
+
+    private static String mustGiveItem(ItemStack stack, String label) {
+        String key = ThaumcraftLookups.itemKey(stack);
+        if (!body.inventory.addItemStackToInventory(stack)) {
+            throw new AssertionError("failed to add phase3 fixture " + label + ": " + key);
+        }
+        return key;
+    }
+
+    private static void launchPhase3() {
+        StringBuilder putPedLua = new StringBuilder();
+        putPedLua.append("local cp = thaumcraft.pedestal(").append(posLua(centerPedPos))
+            .append(", \"put\", {item = \"").append(infusionCenterKey).append("\"})\n");
+        putPedLua.append("assert(cp.accepted, \"center pedestal put failed\")\n");
+        for (int i = 0; i < infusionCompKeys.size(); i++) {
+            BlockPos pPos = outerPedPositions.get(i);
+            String k = infusionCompKeys.get(i);
+            putPedLua.append("local pp").append(i).append(" = thaumcraft.pedestal(").append(posLua(pPos))
+                .append(", \"put\", {item = \"").append(k).append("\"})\n");
+            putPedLua.append("assert(pp").append(i).append(".accepted, \"pedestal put ").append(i).append(" failed\")\n");
+        }
+
+        String script = """
+            local rt = %s
+            local furnace = %s
+            local valve = %s
+            local filter = %s
+            local jarA = %s
+            local jarB = %s
+            local matrix = %s
+
+            -- 1. 研究台：要素合成 -> 创建未完成笔记 -> 检视 -> 自动求解 -> 复制 -> 右键学习解锁
+            local ca = thaumcraft.combine_aspects(rt, "%s", "%s", {count = 1})
+            assert(ca.accepted and ca.status == "combined", "combine_aspects failed: " .. tostring(ca.status))
+            local cn = thaumcraft.create_research_note("%s")
+            assert(cn.accepted and cn.status == "created", "create_research_note failed: " .. tostring(cn.status))
+            local rs = thaumcraft.research_solve(rt, {auto_solve = true, take_note = true})
+            assert(rs.accepted and rs.status == "completed", "research_solve failed: " .. tostring(rs.status))
+            local rtAfter = thaumcraft.research_table(rt)
+            assert(rtAfter ~= nil and rtAfter.has_scribe_tools, "expected research table snapshot after solve")
+            local dup = thaumcraft.duplicate_research(rt, {take_note = true})
+            assert(dup.accepted and dup.status == "duplicated", "duplicate_research failed: " .. tostring(dup.status))
+            minecraft.hold("Thaumcraft:ItemResearchNotes@64")
+            minecraft.use_item()
+            local kRt = thaumcraft.knowledge({query = "%s", limit = 10})
+            assert(#kRt.research >= 1, "expected research %s unlocked after learning solved note")
+
+            -- 2. 源质蒸馏与管网：验证戴护目镜后完整可见 -> 投料炼金炉 -> 抽/灌药瓶 -> 标签/阀门/过滤管
+            local netG = thaumcraft.essentia_network({pos = jarA, radius = 10, limit = 30})
+            assert(netG.goggles_equipped and not netG.details_hidden and netG.totals_by_aspect ~= nil, "expected goggles essentia_network visible")
+            local sm = thaumcraft.essentia_smelt(furnace, {item = "minecraft:coal", fuel = "minecraft:coal", count = 1, fuel_count = 1})
+            assert(sm.accepted and sm.status == "loaded", "essentia_smelt failed: " .. tostring(sm.status))
+            local fp1 = thaumcraft.essentia_transfer(jarA, "fill_phial", {aspect = "ignis", count = 1})
+            assert(fp1.accepted and fp1.amount == 8, "fill_phial 1 failed: " .. tostring(fp1.amount))
+            local ep1 = thaumcraft.essentia_transfer(jarB, "empty_phial", {aspect = "ignis", count = 1})
+            assert(ep1.accepted and ep1.amount == 8, "empty_phial failed: " .. tostring(ep1.amount))
+            local fp2 = thaumcraft.essentia_transfer(jarA, "fill_phial", {aspect = "ignis", count = 1})
+            assert(fp2.accepted and fp2.amount == 8, "fill_phial 2 failed: " .. tostring(fp2.amount))
+            local lblSet = thaumcraft.essentia_configure(jarB, "set_label", {aspect = "ignis"})
+            assert(lblSet.accepted and lblSet.status == "label_set", "set_label failed")
+            local lblClr = thaumcraft.essentia_configure(jarB, "clear_label")
+            assert(lblClr.accepted and lblClr.status == "label_cleared", "clear_label failed")
+            local vc = thaumcraft.essentia_configure(valve, "close_valve")
+            assert(vc.accepted and vc.status == "valve_closed", "close_valve failed")
+            local vo = thaumcraft.essentia_configure(valve, "open_valve")
+            assert(vo.accepted and vo.status == "valve_open", "open_valve failed")
+            local sf = thaumcraft.essentia_configure(filter, "set_filter", {aspect = "ignis"})
+            assert(sf.accepted and sf.status == "filter_set", "set_filter failed")
+
+            -- 3. 注魔祭坛：校验单边不对称基座检测与 max_instability=0 安全拦截
+            local altAsym = thaumcraft.infusion_altar(matrix)
+            assert(altAsym.valid_location, "expected valid infusion altar location")
+            assert(#altAsym.asymmetric_positions >= 2, "expected asymmetric_positions >= 2, got " .. tostring(#altAsym.asymmetric_positions))
+            %s
+            local okAsym, errAsym = pcall(function()
+              thaumcraft.infusion_start(matrix, {max_instability = 0, wait_done = false})
+            end)
+            assert(not okAsym and tostring(errAsym):find("instability"), "expected asymmetric infusion refused, got: " .. tostring(errAsym))
+            return "phase3_ok"
+            """.formatted(
+                posLua(rtPos),
+                posLua(furnacePos),
+                posLua(valvePos),
+                posLua(filterPos),
+                posLua(jarAPos),
+                posLua(jarBPos),
+                posLua(matrixPos),
+                combineAspect1,
+                combineAspect2,
+                rtTargetKey,
+                rtTargetKey,
+                rtTargetKey,
+                putPedLua);
+        launchLua("thaumcraft-selfcheck-3", script);
+    }
+
+    private static void preparePhase4() {
+        // 先验证脱护目镜时 essentia_network 严格脱敏，并在本步骤移除 2 个单边不对称空基座
+        for (BlockPos ap : asymPedPositions) {
+            world.setBlock(ap.x(), ap.y(), ap.z(), Blocks.air, 0, 3);
+        }
+        // 脱下护目镜，让 phase4 开头验证一次脱敏后立刻由 Java 侧或 Lua 戴回？
+        // 这里直接用 Java 侧脱下 -> 调用 snapshotEssentiaNetwork 断言脱敏 -> 立即戴回护目镜
+        ItemStack savedGoggles = body.inventory.armorInventory[3];
+        body.inventory.armorInventory[3] = null;
+        ThaumcraftPhase2Lookups.EssentiaNetworkSnapshot blindNet = ThaumcraftPhase2Lookups.scanEssentiaNetwork(
+            world, body, jarAPos, 10, 30);
+        if (!blindNet.detailsHidden() || blindNet.totalsByAspect().isPresent()) {
+            throw new AssertionError("expected essentia_network redacted without goggles");
+        }
+        for (ThaumcraftPhase2Lookups.EssentiaNodeInfo info : blindNet.devices()) {
+            if (("jar".equals(info.kind()) || "alembic".equals(info.kind()) || "alchemy_furnace".equals(info.kind()))
+                && (!info.detailsHidden() || info.aspects().isPresent())) {
+                throw new AssertionError("expected essentia device " + info.kind() + " aspects hidden without goggles");
+            }
+        }
+        body.inventory.armorInventory[3] = savedGoggles != null ? savedGoggles : new ItemStack(ConfigItems.itemGoggles, 1);
+        body.inventoryContainer.detectAndSendChanges();
+    }
+
+    private static void launchPhase4() {
+        int maxInstAllow = Math.max(5, infusionBaseInst + 2);
+        String script = """
+            local matrix = %s
+            local centerPed = %s
+
+            -- 确认移除不对称基座后对称稳定度正确（stabilizer_pairs == 12, symmetry == -2, 无不对称位置）
+            local altOk = thaumcraft.infusion_altar(matrix)
+            assert(altOk.valid_location, "expected valid infusion altar")
+            assert(#altOk.asymmetric_positions == 0, "expected 0 asymmetric positions after cleanup, got " .. tostring(#altOk.asymmetric_positions))
+            assert(altOk.stabilizer_pairs >= 12 and altOk.symmetry <= -2, "expected stabilized altar, pairs=" .. tostring(altOk.stabilizer_pairs) .. " sym=" .. tostring(altOk.symmetry))
+            assert(altOk.matched_recipe ~= nil and altOk.matched_recipe.unlocked, "expected unlocked matched infusion recipe")
+
+            -- 启动安全注魔并等待完成，最后从中心基座取回成品
+            local inf = thaumcraft.infusion_start(matrix, {max_instability = %d, wait_done = true, timeout_seconds = 90})
+            assert(inf.accepted and inf.status == "completed", "infusion_start failed: " .. tostring(inf.status))
+            local taken = thaumcraft.pedestal(centerPed, "take")
+            assert(taken.accepted and taken.status == "taken", "pedestal take failed: " .. tostring(taken.status))
+            return "phase4_ok"
+            """.formatted(posLua(matrixPos), posLua(centerPedPos), maxInstAllow);
+        launchLua("thaumcraft-selfcheck-4", script);
+    }
+
     private static void preparePhase2() {
         // 戴上揭示之护目镜，并赋予节点扫描所需的复合父要素前置（仍不提前扫描该节点）
         body.inventory.armorInventory[3] = new ItemStack(ConfigItems.itemGoggles, 1);
@@ -849,23 +1477,48 @@ public final class ThaumcraftSelfCheck {
     }
 
     private static void verifyFinalAndCleanup(MinecraftServer server) {
-        // 核对节点全部基础要素均 >= 5
-        if (world.getTileEntity(nodePos.x(), nodePos.y(), nodePos.z()) instanceof TileNode node) {
-            for (Map.Entry<String, Integer> e : ThaumcraftLookups.aspectMapFromList(node.getAspects()).entrySet()) {
-                if (e.getValue() < 5) {
-                    throw new AssertionError("node aspect " + e.getKey() + " violated min_keep=5: " + e.getValue());
-                }
-            }
+        if (!phase2OutputsVerified) {
+            throw new AssertionError("phase2 outputs were not verified before phase3");
         }
         if (body != null) {
-            int arcaneNow = countByItemKey(body.inventory.mainInventory, arcaneOpenOutKey);
-            if (arcaneNow <= arcaneOpenOutBaseCount) {
-                throw new AssertionError("expected exact arcane output " + arcaneOpenOutKey
-                    + " > " + arcaneOpenOutBaseCount + ", got " + arcaneNow);
+            String pName = body.getCommandSenderName();
+            if (!ResearchManager.isResearchComplete(pName, rtTargetKey)) {
+                throw new AssertionError("expected research " + rtTargetKey + " unlocked after phase3");
             }
-            int nitorNow = countByItemKey(body.inventory.mainInventory, "Thaumcraft:ItemResource@1");
-            if (nitorNow < 1) {
-                throw new AssertionError("expected exact Nitor (Thaumcraft:ItemResource@1) >= 1, got " + nitorNow);
+            boolean hasCompletedNote = false;
+            for (ItemStack st : body.inventory.mainInventory) {
+                if (st != null && st.getItem() instanceof ItemResearchNotes && st.getItemDamage() == 64) {
+                    ResearchNoteData data = ResearchManager.getData(st);
+                    if (data != null && rtTargetKey.equals(data.key)) {
+                        hasCompletedNote = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasCompletedNote) {
+                throw new AssertionError("expected completed research note for " + rtTargetKey + " left in inventory");
+            }
+            if (world.getTileEntity(filterPos.x(), filterPos.y(), filterPos.z()) instanceof TileTubeFilter filter) {
+                if (filter.aspectFilter != Aspect.FIRE) {
+                    throw new AssertionError("expected filter tube aspect ignis, got " + filter.aspectFilter);
+                }
+            } else {
+                throw new AssertionError("filter tube missing at " + filterPos);
+            }
+            int infOutNow = countByItemKey(body.inventory.mainInventory, infusionOutKey);
+            if (infOutNow <= infusionOutBaseCount) {
+                throw new AssertionError("expected exact infusion output " + infusionOutKey
+                    + " > " + infusionOutBaseCount + ", got " + infOutNow);
+            }
+            int infEssAfter = 0;
+            for (BlockPos jp : infusionJarPositions) {
+                if (world.getTileEntity(jp.x(), jp.y(), jp.z()) instanceof TileJarFillable jar && jar.amount > 0) {
+                    infEssAfter += jar.amount;
+                }
+            }
+            if (infEssAfter >= infusionEssentiaBefore) {
+                throw new AssertionError("expected infusion jars essentia to decrease: before="
+                    + infusionEssentiaBefore + ", after=" + infEssAfter);
             }
             server.getConfigurationManager().playerLoggedOut(body);
             body = null;
@@ -875,7 +1528,7 @@ public final class ThaumcraftSelfCheck {
             world.setBlock(sb.x, sb.y, sb.z, sb.block, sb.meta, 2);
         }
         savedBlocks.clear();
-        NumenMod.LOG.info("[NUMEN-CLIENT-POC] Thaumcraft plugin verified (node/scan/goggles/charge/arcane/note/crucible OK)");
+        NumenMod.LOG.info("[NUMEN-CLIENT-POC] Thaumcraft plugin verified (Phase 1 + Phase 2 OK: research/essentia/infusion)");
     }
 
     private static void assertLuaOk(String tag, String replyJson) {
