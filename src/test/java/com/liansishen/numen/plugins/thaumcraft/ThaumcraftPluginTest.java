@@ -200,6 +200,69 @@ public class ThaumcraftPluginTest {
     }
 
     @Test
+    public void solvesLargeFourAnchorHexGridWithOddCycle() {
+        // 模拟 CAP_thaumium 高分支要素图（含奇环，模拟 70 种要素、每系 80 点）
+        Map<String, java.util.Set<String>> graph = new java.util.LinkedHashMap<>();
+        String[] primals = { "aer", "aqua", "ignis", "ordo", "perditio", "terra" };
+        for (String p : primals) {
+            graph.put(p, new java.util.LinkedHashSet<>());
+        }
+        // 构造含奇环骨架：praecantatio - potentia - ignis - lux - aer - motus - ordo - metallum - terra - victus - aqua - praecantatio
+        String[][] edges = {
+            { "praecantatio", "potentia" }, { "potentia", "ignis" }, { "ignis", "lux" }, { "lux", "aer" },
+            { "aer", "motus" }, { "motus", "ordo" }, { "ordo", "metallum" }, { "metallum", "terra" },
+            { "terra", "victus" }, { "victus", "aqua" }, { "aqua", "praecantatio" },
+            { "praecantatio", "auram" }, { "auram", "aer" }, { "metallum", "vitreus" }, { "vitreus", "ordo" },
+            { "ignis", "telum" }, { "telum", "perditio" }, { "perditio", "vacuos" }, { "vacuos", "aer" },
+            { "potentia", "ordo" }, { "motus", "terra" } // 奇环捷径
+        };
+        for (String[] e : edges) {
+            graph.computeIfAbsent(e[0], k -> new java.util.LinkedHashSet<>()).add(e[1]);
+            graph.computeIfAbsent(e[1], k -> new java.util.LinkedHashSet<>()).add(e[0]);
+        }
+        // 额外填充干扰复合要素（模拟真实 70 要素高分支因子）
+        for (int i = 0; i < 50; i++) {
+            String name = "extra_" + i;
+            String p1 = primals[i % primals.length];
+            String p2 = primals[(i + 1) % primals.length];
+            graph.computeIfAbsent(name, k -> new java.util.LinkedHashSet<>()).addAll(List.of(p1, p2));
+            graph.get(p1).add(name);
+            graph.get(p2).add(name);
+        }
+
+        // 构造半径 3 的完整六角棋盘，4 个外圈锚点（间距高达 6 步）
+        List<Cell> cells = new java.util.ArrayList<>();
+        Map<String, String> anchors = Map.of(
+            "-3:0", "auram",
+            "3:0", "metallum",
+            "0:-3", "praecantatio",
+            "0:3", "vitreus");
+        for (int q = -3; q <= 3; q++) {
+            int r1 = Math.max(-3, -q - 3);
+            int r2 = Math.min(3, -q + 3);
+            for (int r = r1; r <= r2; r++) {
+                String k = q + ":" + r;
+                if (anchors.containsKey(k)) {
+                    cells.add(new Cell(q, r, 1, anchors.get(k)));
+                } else {
+                    cells.add(new Cell(q, r, 0, null));
+                }
+            }
+        }
+        Map<String, Integer> budget = new java.util.LinkedHashMap<>();
+        for (String asp : graph.keySet()) {
+            budget.put(asp, 80);
+        }
+
+        long t0 = System.nanoTime();
+        SolveResult res = ThaumcraftResearchSolver.solve(cells, graph, budget);
+        long ms = (System.nanoTime() - t0) / 1_000_000L;
+        assertTrue("expected 4-anchor solve to succeed, got: " + res.reason(), res.solved());
+        assertFalse(res.placements().isEmpty());
+        assertTrue("expected solve under 2000ms, took " + ms + "ms", ms < 2000L);
+    }
+
+    @Test
     public void evaluatesInfusionStabilityAndAsymmetry() {
         // 完全对称无稳定物
         InfusionStabilityEstimate balanced = ThaumcraftResearchSolver.evaluateInfusionStability(

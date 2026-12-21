@@ -107,7 +107,7 @@ final class ThaumcraftPhase2Task extends InReachTask<ThaumcraftPhase2TaskRecord,
                 () -> world.getTileEntity(r.pos.x(), r.pos.y(), r.pos.z()) instanceof TileInfusionMatrix
                     ? null
                     : new Precondition.Failure("no Thaumcraft Runic Matrix at " + posText(r.pos), FailureType.UNSUPPORTED),
-                () -> ThaumcraftLookups.findWandSlot(player.inventory, r.wandQuery) >= 0
+                () -> ThaumcraftLookups.findWandSlot(player.inventory, r.wandFilter, r.wandQuery) >= 0
                     ? null
                     : new Precondition.Failure("you carry no matching Thaumcraft wand", FailureType.NO_MATERIAL));
         };
@@ -965,7 +965,7 @@ final class ThaumcraftPhase2Task extends InReachTask<ThaumcraftPhase2TaskRecord,
             return TaskState.SUCCESS;
         }
 
-        int wandSlot = ThaumcraftLookups.findWandSlot(player.inventory, r.wandQuery);
+        int wandSlot = ThaumcraftLookups.findWandSlot(player.inventory, r.wandFilter, r.wandQuery);
         if (wandSlot < 0) {
             fail("you carry no matching Thaumcraft wand", FailureType.NO_MATERIAL);
             return TaskState.FAILED;

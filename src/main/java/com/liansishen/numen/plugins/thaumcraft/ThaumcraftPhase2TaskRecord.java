@@ -44,6 +44,7 @@ final class ThaumcraftPhase2TaskRecord extends TaskRecord<ThaumcraftPhase2Lookup
     final boolean autoSolve;
     final boolean takeNote;
     final String mode;
+    final Optional<Stacks.Which> wandFilter;
     final Optional<String> wandQuery;
     final boolean activateOnly;
     final int maxInstability;
@@ -66,6 +67,7 @@ final class ThaumcraftPhase2TaskRecord extends TaskRecord<ThaumcraftPhase2Lookup
         boolean autoSolve,
         boolean takeNote,
         String mode,
+        Optional<Stacks.Which> wandFilter,
         Optional<String> wandQuery,
         boolean activateOnly,
         int maxInstability,
@@ -89,6 +91,7 @@ final class ThaumcraftPhase2TaskRecord extends TaskRecord<ThaumcraftPhase2Lookup
         this.autoSolve = autoSolve;
         this.takeNote = takeNote;
         this.mode = mode;
+        this.wandFilter = wandFilter == null ? Optional.empty() : wandFilter;
         this.wandQuery = wandQuery == null ? Optional.empty() : wandQuery;
         this.activateOnly = activateOnly;
         this.maxInstability = maxInstability;

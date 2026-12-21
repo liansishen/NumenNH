@@ -20,6 +20,7 @@ import com.liansishen.numen.api.entity.Stacks;
 import com.liansishen.numen.api.sdk.Doc;
 import com.liansishen.numen.api.sdk.Example;
 import com.liansishen.numen.api.sdk.Fn;
+import com.liansishen.numen.api.sdk.Note;
 import com.liansishen.numen.api.sdk.Omitted;
 import com.liansishen.numen.api.sdk.Pending;
 import com.liansishen.numen.api.sdk.SeeAlso;
@@ -235,7 +236,11 @@ public final class NumenThaumcraftApi {
         Stacks.Which which = args.item().in(her.inventory);
         ItemStack probe = Stacks.pick(her.inventory, which)
             .map(p -> her.inventory.mainInventory[p.slot()].copy())
-            .orElseGet(() -> new ItemStack(which.item(), 1, which.meta() < 0 ? 0 : which.meta()));
+            .orElseGet(() -> {
+                Integer m = which.meta();
+                int dmg = (m == null || m < 0) ? 0 : m;
+                return new ItemStack(which.item(), 1, dmg);
+            });
         probe.stackSize = 1;
         String key = ThaumcraftLookups.itemKey(probe);
         if (!ThaumcraftLookups.isItemScanned(her, probe)) {
@@ -261,6 +266,7 @@ public final class NumenThaumcraftApi {
 
     @Fn("Search Thaumcraft arcane workbench, crucible, and infusion recipes with unlock status.")
     @Example("thaumcraft.recipes({output = \"nitor\", kind = \"crucible\", limit = 10})")
+    @Note("Dynamic wand assembly recipes (Thaumcraft:WandCasting@<meta>) are registered as special recipes: query nei.recipes(\"Thaumcraft:WandCasting@<meta>\") for exact 3x3 slot layouts.")
     @SeeAlso({"thaumcraft.knowledge", "thaumcraft.arcane_craft", "thaumcraft.crucible_craft"})
     public static List<RecipeEntry> recipes(ServerCall call, RecipesArgs args) {
         String type = ThaumcraftLogic.normalizeRecipeType(args.kind());
@@ -419,7 +425,7 @@ public final class NumenThaumcraftApi {
         if (args.pos().isPresent()) {
             ThaumcraftActionTaskRecord rec = new ThaumcraftActionTaskRecord(
                 call, ActionKind.SCAN_BLOCK, args.pos().get(), null, null,
-                Optional.empty(), Optional.empty(), 1, 1, Map.of(), null, List.of(), Optional.empty(), 0);
+                Optional.empty(), Optional.empty(), Optional.empty(), 1, 1, Map.of(), null, List.of(), Optional.empty(), 0);
             return call.sync(rec);
         }
         if (args.entity().isPresent()) {
@@ -442,13 +448,13 @@ public final class NumenThaumcraftApi {
             }
             ThaumcraftActionTaskRecord rec = new ThaumcraftActionTaskRecord(
                 call, ActionKind.SCAN_ENTITY, null, uuid, null,
-                Optional.empty(), Optional.empty(), 1, 1, Map.of(), null, List.of(), Optional.empty(), 0);
+                Optional.empty(), Optional.empty(), Optional.empty(), 1, 1, Map.of(), null, List.of(), Optional.empty(), 0);
             return call.sync(rec);
         }
         Stacks.Which which = args.item().get().in(call.her().inventory);
         ThaumcraftActionTaskRecord rec = new ThaumcraftActionTaskRecord(
             call, ActionKind.SCAN_ITEM, null, null, which,
-            Optional.empty(), Optional.empty(), 1, 1, Map.of(), null, List.of(), Optional.empty(), 0);
+            Optional.empty(), Optional.empty(), Optional.empty(), 1, 1, Map.of(), null, List.of(), Optional.empty(), 0);
         return call.sync(rec);
     }
 
@@ -456,8 +462,8 @@ public final class NumenThaumcraftApi {
 
     public record ChargeWandArgs(
         @Doc("Position of the aura node.") BlockPos pos,
-        @Doc("Optional wand item filter.")
-        @Omitted("use first wand in inventory") Optional<String> wand,
+        @Doc("Optional wand filter (item id, id@meta, id:meta, or Stack entry from minecraft.items).")
+        @Omitted("use first wand in inventory") Optional<StackRef> wand,
         @Doc("Minimum Vis to leave behind in every aspect of the node (default 1 to protect the node).")
         @Omitted("1") Optional<Integer> minKeep,
         @Doc("Optional single primal aspect tag to drain (e.g. ignis).")
@@ -471,9 +477,11 @@ public final class NumenThaumcraftApi {
         if (args.aspect().isPresent() && ThaumcraftLookups.parseAspect(args.aspect().get()) == null) {
             throw new ApiError(ErrorKind.BAD_ARGUMENT, "unknown Thaumcraft aspect: " + args.aspect().get(), null);
         }
+        Optional<Stacks.Which> wandFilter = args.wand()
+            .map(ref -> ThaumcraftLookups.resolveWandFilter(call.her().inventory, ref));
         ThaumcraftActionTaskRecord rec = new ThaumcraftActionTaskRecord(
             call, ActionKind.CHARGE_WAND, args.pos(), null, null,
-            args.wand(), args.aspect(), minKeep, 1, Map.of(), null, List.of(), Optional.empty(), 0);
+            wandFilter, Optional.empty(), args.aspect(), minKeep, 1, Map.of(), null, List.of(), Optional.empty(), 0);
         return call.sync(rec);
     }
 
@@ -501,8 +509,8 @@ public final class NumenThaumcraftApi {
         @Doc("Position of the arcane workbench.") BlockPos pos,
         @Doc("Map of crafting grid slots (0-8) to item refs to place from your inventory.")
         @Omitted("specify slot items map or recipe output query") Optional<Map<String, StackRef>> grid,
-        @Doc("Optional wand filter if the workbench has no wand in slot 10.")
-        @Omitted("use workbench wand or first carried wand") Optional<String> wand) {}
+        @Doc("Optional wand filter if the workbench has no wand in slot 10 (id, id@meta, or Stack entry).")
+        @Omitted("use workbench wand or first carried wand") Optional<StackRef> wand) {}
 
     @Fn("Walk to an arcane workbench, place ingredients into slots 0-8, borrow a wand if needed, and craft while consuming real Vis and materials.")
     @Example("thaumcraft.arcane_craft({x = 2, y = 4, z = 0}, {grid = {[\"0\"] = \"minecraft:stick\"}})")
@@ -525,9 +533,11 @@ public final class NumenThaumcraftApi {
             }
             parsedSlots.put(slot, e.getValue().in(her.inventory));
         }
+        Optional<Stacks.Which> wandFilter = args.wand()
+            .map(ref -> ThaumcraftLookups.resolveWandFilter(her.inventory, ref));
         ThaumcraftActionTaskRecord rec = new ThaumcraftActionTaskRecord(
             call, ActionKind.ARCANE_CRAFT, args.pos(), null, null,
-            args.wand(), Optional.empty(), 1, 1, parsedSlots, null, List.of(), Optional.empty(), 0);
+            wandFilter, Optional.empty(), Optional.empty(), 1, 1, parsedSlots, null, List.of(), Optional.empty(), 0);
         return call.sync(rec);
     }
 
@@ -562,7 +572,7 @@ public final class NumenThaumcraftApi {
         Stacks.Which which = args.item().in(call.her().inventory);
         ThaumcraftActionTaskRecord rec = new ThaumcraftActionTaskRecord(
             call, ActionKind.CRUCIBLE_FILL_WATER, args.pos(), null, which,
-            Optional.empty(), Optional.empty(), 1, count, Map.of(), null, List.of(), Optional.empty(), 0);
+            Optional.empty(), Optional.empty(), Optional.empty(), 1, count, Map.of(), null, List.of(), Optional.empty(), 0);
         return call.sync(rec);
     }
 
@@ -596,7 +606,7 @@ public final class NumenThaumcraftApi {
         Optional<Stacks.Which> cat = args.catalyst().map(c -> c.in(her.inventory));
         ThaumcraftActionTaskRecord rec = new ThaumcraftActionTaskRecord(
             call, ActionKind.CRUCIBLE_CRAFT, args.pos(), null, null,
-            Optional.empty(), Optional.empty(), 1, 1, Map.of(),
+            Optional.empty(), Optional.empty(), Optional.empty(), 1, 1, Map.of(),
             args.recipe().trim(), inputs, cat, maxFlux);
         return call.sync(rec);
     }

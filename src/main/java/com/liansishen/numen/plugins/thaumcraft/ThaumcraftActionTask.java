@@ -104,7 +104,7 @@ final class ThaumcraftActionTask extends InReachTask<ThaumcraftActionTaskRecord,
                 () -> world.getTileEntity(r.pos.x(), r.pos.y(), r.pos.z()) instanceof TileNode
                     ? null
                     : new Precondition.Failure("no Thaumcraft aura node at " + posText(r.pos), FailureType.UNSUPPORTED),
-                () -> ThaumcraftLookups.findWandSlot(player.inventory, r.wandQuery) >= 0
+                () -> ThaumcraftLookups.findWandSlot(player.inventory, r.wandFilter, r.wandQuery) >= 0
                     ? null
                     : new Precondition.Failure("you carry no matching Thaumcraft wand", FailureType.NO_MATERIAL));
             case ARCANE_CRAFT -> List.of(
@@ -320,7 +320,7 @@ final class ThaumcraftActionTask extends InReachTask<ThaumcraftActionTaskRecord,
             fail("no aura node at " + posText(r.pos), FailureType.TARGET_LOST);
             return TaskState.FAILED;
         }
-        int wandSlot = ThaumcraftLookups.findWandSlot(player.inventory, r.wandQuery);
+        int wandSlot = ThaumcraftLookups.findWandSlot(player.inventory, r.wandFilter, r.wandQuery);
         if (wandSlot < 0) {
             fail("you carry no matching Thaumcraft wand", FailureType.NO_MATERIAL);
             return TaskState.FAILED;
@@ -431,7 +431,7 @@ final class ThaumcraftActionTask extends InReachTask<ThaumcraftActionTaskRecord,
         boolean borrowedWand = false;
         ItemStack existingWand = wb.getStackInSlot(10);
         if (Stacks.isEmpty(existingWand) || !(existingWand.getItem() instanceof ItemWandCasting)) {
-            int wandSlot = ThaumcraftLookups.findWandSlot(player.inventory, r.wandQuery);
+            int wandSlot = ThaumcraftLookups.findWandSlot(player.inventory, r.wandFilter, r.wandQuery);
             if (wandSlot < 0) {
                 fail("arcane workbench has no wand and you carry no matching wand", FailureType.NO_MATERIAL);
                 return TaskState.FAILED;

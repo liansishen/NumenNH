@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import net.minecraft.block.Block;
@@ -23,6 +24,7 @@ import com.liansishen.numen.api.compat.BlockPos;
 import com.liansishen.numen.api.compat.McRegistries;
 import com.liansishen.numen.api.entity.Stacks;
 import com.liansishen.numen.api.sdk.Doc;
+import com.liansishen.numen.api.sdk.StackRef;
 
 import thaumcraft.api.IGoggles;
 import thaumcraft.api.ThaumcraftApi;
@@ -152,6 +154,64 @@ final class ThaumcraftLookups {
             }
         }
         return -1;
+    }
+
+    private static String wandRodTag(ItemWandCasting wand, ItemStack stack) {
+        return wand.getRod(stack) != null ? wand.getRod(stack).getTag() : null;
+    }
+
+    private static String wandCapTag(ItemWandCasting wand, ItemStack stack) {
+        return wand.getCap(stack) != null ? wand.getCap(stack).getTag() : null;
+    }
+
+    static boolean sameWandIdentity(ItemStack a, ItemStack b) {
+        if (Stacks.isEmpty(a) || Stacks.isEmpty(b)) {
+            return false;
+        }
+        if (!(a.getItem() instanceof ItemWandCasting wand) || a.getItem() != b.getItem()
+            || a.getItemDamage() != b.getItemDamage()) {
+            return false;
+        }
+        return wand.isSceptre(a) == wand.isSceptre(b)
+            && wand.isStaff(a) == wand.isStaff(b)
+            && Objects.equals(wandRodTag(wand, a), wandRodTag(wand, b))
+            && Objects.equals(wandCapTag(wand, a), wandCapTag(wand, b));
+    }
+
+    static Stacks.Which resolveWandFilter(InventoryPlayer inv, StackRef ref) {
+        if (ref.kind() != null) {
+            Optional<ItemStack> carried = Stacks.carried(inv, ref.item(), ref.kind());
+            if (carried.isPresent()) {
+                return Stacks.Which.exactly(carried.get());
+            }
+            if (ref.item() instanceof ItemWandCasting) {
+                return ref.toWhich();
+            }
+            return ref.in(inv);
+        }
+        return ref.toWhich();
+    }
+
+    static int findWandSlot(InventoryPlayer inv, Optional<Stacks.Which> filter, Optional<String> query) {
+        if (filter != null && filter.isPresent()) {
+            Stacks.Which which = filter.get();
+            for (int i = 0; i < inv.mainInventory.length; i++) {
+                ItemStack s = inv.mainInventory[i];
+                if (!Stacks.isEmpty(s) && s.getItem() instanceof ItemWandCasting && which.matches(s)) {
+                    return i;
+                }
+            }
+            if (which.exact() != null && which.exact().getItem() instanceof ItemWandCasting) {
+                for (int i = 0; i < inv.mainInventory.length; i++) {
+                    ItemStack s = inv.mainInventory[i];
+                    if (sameWandIdentity(which.exact(), s)) {
+                        return i;
+                    }
+                }
+            }
+            return -1;
+        }
+        return findWandSlot(inv, query);
     }
 
     // ---- 要素映射与工具 ----

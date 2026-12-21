@@ -32,6 +32,7 @@ final class ThaumcraftActionTaskRecord extends TaskRecord<NumenThaumcraftApi.Act
     final BlockPos pos;
     final UUID entityUuid;
     final Stacks.Which itemFilter;
+    final Optional<Stacks.Which> wandFilter;
     final Optional<String> wandQuery;
     final Optional<String> aspectFilter;
     final int minKeep;
@@ -48,6 +49,7 @@ final class ThaumcraftActionTaskRecord extends TaskRecord<NumenThaumcraftApi.Act
         BlockPos pos,
         UUID entityUuid,
         Stacks.Which itemFilter,
+        Optional<Stacks.Which> wandFilter,
         Optional<String> wandQuery,
         Optional<String> aspectFilter,
         int minKeep,
@@ -62,6 +64,7 @@ final class ThaumcraftActionTaskRecord extends TaskRecord<NumenThaumcraftApi.Act
         this.pos = pos == null ? null : pos.immutable();
         this.entityUuid = entityUuid;
         this.itemFilter = itemFilter;
+        this.wandFilter = wandFilter == null ? Optional.empty() : wandFilter;
         this.wandQuery = wandQuery == null ? Optional.empty() : wandQuery;
         this.aspectFilter = aspectFilter == null ? Optional.empty() : aspectFilter;
         this.minKeep = minKeep;

@@ -71,7 +71,7 @@ public final class NumenThaumcraftPhase2Api {
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.CREATE_RESEARCH_NOTE, null, args.research().trim(),
             null, null, 1, 0, Optional.empty(), Optional.empty(),
-            List.of(), false, false, "", Optional.empty(), false,
+            List.of(), false, false, "", Optional.empty(), Optional.empty(), false,
             ThaumcraftLogic.DEFAULT_MAX_INSTABILITY, false, false, ThaumcraftLogic.DEFAULT_TIMEOUT_SECONDS);
         return call.sync(rec);
     }
@@ -96,7 +96,7 @@ public final class NumenThaumcraftPhase2Api {
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.COMBINE_ASPECTS, args.pos(), null,
             args.aspect1().trim(), args.aspect2().trim(), count, 0, Optional.empty(), Optional.empty(),
-            List.of(), false, false, "", Optional.empty(), false,
+            List.of(), false, false, "", Optional.empty(), Optional.empty(), false,
             ThaumcraftLogic.DEFAULT_MAX_INSTABILITY, false, false, ThaumcraftLogic.DEFAULT_TIMEOUT_SECONDS);
         return call.sync(rec);
     }
@@ -138,7 +138,7 @@ public final class NumenThaumcraftPhase2Api {
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.RESEARCH_SOLVE, args.pos(), null,
             null, null, 1, 0, noteFilter, Optional.empty(),
-            placements, autoSolve, takeNote, "", Optional.empty(), false,
+            placements, autoSolve, takeNote, "", Optional.empty(), Optional.empty(), false,
             ThaumcraftLogic.DEFAULT_MAX_INSTABILITY, false, false, ThaumcraftLogic.DEFAULT_TIMEOUT_SECONDS);
         return call.sync(rec);
     }
@@ -158,7 +158,7 @@ public final class NumenThaumcraftPhase2Api {
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.DUPLICATE_RESEARCH, args.pos(), null,
             null, null, 1, 0, Optional.empty(), Optional.empty(),
-            List.of(), false, takeNote, "", Optional.empty(), false,
+            List.of(), false, takeNote, "", Optional.empty(), Optional.empty(), false,
             ThaumcraftLogic.DEFAULT_MAX_INSTABILITY, false, false, ThaumcraftLogic.DEFAULT_TIMEOUT_SECONDS);
         return call.sync(rec);
     }
@@ -215,7 +215,7 @@ public final class NumenThaumcraftPhase2Api {
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.ESSENTIA_SMELT, args.pos(), null,
             null, null, count, fuelCount, itemFilter, fuelFilter,
-            List.of(), false, false, "", Optional.empty(), false,
+            List.of(), false, false, "", Optional.empty(), Optional.empty(), false,
             ThaumcraftLogic.DEFAULT_MAX_INSTABILITY, false, false, ThaumcraftLogic.DEFAULT_TIMEOUT_SECONDS);
         return call.sync(rec);
     }
@@ -243,7 +243,7 @@ public final class NumenThaumcraftPhase2Api {
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.ESSENTIA_TRANSFER, args.pos(), null,
             args.aspect().orElse(""), null, count, 0, Optional.empty(), Optional.empty(),
-            List.of(), false, false, mode, Optional.empty(), false,
+            List.of(), false, false, mode, Optional.empty(), Optional.empty(), false,
             ThaumcraftLogic.DEFAULT_MAX_INSTABILITY, false, false, ThaumcraftLogic.DEFAULT_TIMEOUT_SECONDS);
         return call.sync(rec);
     }
@@ -268,7 +268,7 @@ public final class NumenThaumcraftPhase2Api {
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.ESSENTIA_CONFIGURE, args.pos(), null,
             args.aspect().orElse(""), null, 1, 0, Optional.empty(), Optional.empty(),
-            List.of(), false, false, action, Optional.empty(), false,
+            List.of(), false, false, action, Optional.empty(), Optional.empty(), false,
             ThaumcraftLogic.DEFAULT_MAX_INSTABILITY, false, false, ThaumcraftLogic.DEFAULT_TIMEOUT_SECONDS);
         return call.sync(rec);
     }
@@ -308,7 +308,7 @@ public final class NumenThaumcraftPhase2Api {
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.PEDESTAL_OP, args.pos(), null,
             null, null, 1, 0, filter, Optional.empty(),
-            List.of(), false, false, action, Optional.empty(), false,
+            List.of(), false, false, action, Optional.empty(), Optional.empty(), false,
             ThaumcraftLogic.DEFAULT_MAX_INSTABILITY, false, false, ThaumcraftLogic.DEFAULT_TIMEOUT_SECONDS);
         return call.sync(rec);
     }
@@ -317,8 +317,8 @@ public final class NumenThaumcraftPhase2Api {
 
     public record InfusionStartArgs(
         @Doc("Position of the Runic Matrix.") BlockPos pos,
-        @Doc("Optional wand filter.")
-        @Omitted("use first carried wand") Optional<String> wand,
+        @Doc("Optional wand filter (id, id@meta, or Stack entry).")
+        @Omitted("use first carried wand") Optional<StackRef> wand,
         @Doc("Only activate the altar multiblock without starting infusion.")
         @Omitted("false") Optional<Boolean> activateOnly,
         @Doc("Maximum allowed effective instability (base + symmetry, default 5).")
@@ -339,10 +339,12 @@ public final class NumenThaumcraftPhase2Api {
         boolean activateOnly = args.activateOnly().orElse(false);
         boolean ignoreEssentia = args.ignoreEssentiaCheck().orElse(false);
         boolean waitDone = args.waitDone().orElse(true);
+        Optional<Stacks.Which> wandFilter = args.wand()
+            .map(ref -> ThaumcraftLookups.resolveWandFilter(call.her().inventory, ref));
         ThaumcraftPhase2TaskRecord rec = new ThaumcraftPhase2TaskRecord(
             call, ActionKind.INFUSION_START, args.pos(), null,
             null, null, 1, 0, Optional.empty(), Optional.empty(),
-            List.of(), false, false, "", args.wand(), activateOnly,
+            List.of(), false, false, "", wandFilter, Optional.empty(), activateOnly,
             maxInst, ignoreEssentia, waitDone, timeoutSec);
         return call.sync(rec);
     }

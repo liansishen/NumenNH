@@ -76,13 +76,13 @@ final class ThaumcraftLogic {
 
     static int normalizeLimit(Optional<Integer> raw, int defaultValue, int maxValue) {
         int val = raw.orElse(defaultValue);
-        if (val < 1 || val > maxValue) {
+        if (val < 1) {
             throw new ApiError(
                 ErrorKind.BAD_ARGUMENT,
-                "limit must be between 1 and " + maxValue + "; got " + val,
+                "limit must be at least 1; got " + val,
                 null);
         }
-        return val;
+        return Math.min(val, maxValue);
     }
 
     static int normalizeCount(Optional<Integer> raw, int defaultValue, int maxValue) {

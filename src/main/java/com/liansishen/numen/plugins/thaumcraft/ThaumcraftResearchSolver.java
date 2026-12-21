@@ -29,7 +29,9 @@ final class ThaumcraftResearchSolver {
     };
 
     private static final int MAX_ATTEMPTS = 6;
-    private static final int MAX_QUEUE_EXPANSIONS = 30_000;
+    private static final int MAX_QUEUE_EXPANSIONS = 120_000;
+    private static final int MAX_DECOUPLED_PATHS = 24;
+    private static final int MAX_DECOUPLED_EXTRA_STEPS = 4;
 
     private ThaumcraftResearchSolver() {}
 
@@ -68,6 +70,7 @@ final class ThaumcraftResearchSolver {
         int r,
         String aspect,
         int cost,
+        int fCost,
         int parentId,
         boolean placeable) {}
 
@@ -189,8 +192,19 @@ final class ThaumcraftResearchSolver {
                 }
             }
 
-            List<SearchState> chain = findShortestChain(grid, mainComp, targetOwner, graph, budget, attempt >= 2);
+            ChainSearch search = findShortestChain(grid, mainComp, targetOwner, graph, budget, attempt >= 2);
+            List<SearchState> chain = search.chain();
             if (chain == null) {
+                chain = findDecoupledChain(grid, mainComp, targetOwner, graph, budget);
+            }
+            if (chain == null) {
+                if (search.hitLimit()) {
+                    return new SolveResult(
+                        false,
+                        List.of(),
+                        Map.of(),
+                        "search limit reached before connecting anchors (expanded " + MAX_QUEUE_EXPANSIONS + " states)");
+                }
                 String scarce = summarizeScarceAspects(budget, graph);
                 return new SolveResult(
                     false,
@@ -263,7 +277,20 @@ final class ThaumcraftResearchSolver {
         return new SolveResult(true, placements, spent, "solved in " + placements.size() + " placement(s)");
     }
 
-    private static List<SearchState> findShortestChain(
+    private record ChainSearch(List<SearchState> chain, boolean hitLimit) {}
+
+    private static int minHexDist(int q, int r, List<HexCoord> targets) {
+        int best = Integer.MAX_VALUE;
+        for (HexCoord t : targets) {
+            int d = hexDistance(q, r, t.q(), t.r());
+            if (d < best) {
+                best = d;
+            }
+        }
+        return best == Integer.MAX_VALUE ? 0 : best;
+    }
+
+    private static ChainSearch findShortestChain(
         Map<String, Cell> grid,
         Set<String> mainComp,
         Map<String, Integer> targetOwner,
@@ -271,23 +298,40 @@ final class ThaumcraftResearchSolver {
         Map<String, Integer> budget,
         boolean minimizeSpendBias) {
 
+        List<HexCoord> targetCoords = new ArrayList<>();
+        for (String tk : targetOwner.keySet()) {
+            Cell tc = grid.get(tk);
+            if (tc != null) {
+                targetCoords.add(new HexCoord(tc.q(), tc.r()));
+            }
+        }
+
         List<SearchState> allStates = new ArrayList<>();
-        PriorityQueue<SearchState> pq = new PriorityQueue<>(Comparator.comparingInt(SearchState::cost));
-        Map<String, Integer> visits = new HashMap<>();
+        PriorityQueue<SearchState> pq = new PriorityQueue<>(
+            Comparator.comparingInt(SearchState::fCost).thenComparingInt(SearchState::cost));
+        Map<String, Integer> bestG = new HashMap<>();
 
         for (String key : mainComp) {
             Cell c = grid.get(key);
             if (c == null || !c.hasAspect()) {
                 continue;
             }
-            SearchState root = new SearchState(allStates.size(), c.q(), c.r(), c.aspect(), 0, -1, false);
+            int h = Math.max(0, minHexDist(c.q(), c.r(), targetCoords) - 1) * 10;
+            String vk = c.q() + ":" + c.r() + ":" + c.aspect();
+            bestG.put(vk, 0);
+            SearchState root = new SearchState(allStates.size(), c.q(), c.r(), c.aspect(), 0, h, -1, false);
             allStates.add(root);
             pq.add(root);
         }
 
         int expansions = 0;
-        while (!pq.isEmpty() && expansions++ < MAX_QUEUE_EXPANSIONS) {
+        while (!pq.isEmpty() && expansions < MAX_QUEUE_EXPANSIONS) {
             SearchState cur = pq.poll();
+            String visitKey = cur.q() + ":" + cur.r() + ":" + cur.aspect();
+            if (cur.cost() > bestG.getOrDefault(visitKey, Integer.MAX_VALUE)) {
+                continue;
+            }
+            expansions++;
             // 若当前状态（包括刚走过的中继格）已邻接目标锚点分量且要素合法相连，直接返回路径
             if (cur.parentId() >= 0) {
                 for (int[] d : HEX_NEIGHBOURS) {
@@ -295,18 +339,11 @@ final class ThaumcraftResearchSolver {
                     if (targetOwner.containsKey(nk)) {
                         Cell target = grid.get(nk);
                         if (target != null && target.hasAspect() && areConnected(graph, cur.aspect(), target.aspect())) {
-                            return reconstruct(allStates, cur);
+                            return new ChainSearch(reconstruct(allStates, cur), false);
                         }
                     }
                 }
             }
-
-            String visitKey = cur.q() + ":" + cur.r() + ":" + cur.aspect();
-            int seen = visits.getOrDefault(visitKey, 0);
-            if (seen >= 2) {
-                continue;
-            }
-            visits.put(visitKey, seen + 1);
 
             for (int[] d : HEX_NEIGHBOURS) {
                 int nq = cur.q() + d[0];
@@ -319,6 +356,7 @@ final class ThaumcraftResearchSolver {
                 if (inPath(allStates, cur, nq, nr)) {
                     continue;
                 }
+                int h = Math.max(0, minHexDist(nq, nr, targetCoords) - 1) * 10;
                 if (nextCell.type() == 0) {
                     Set<String> neighbors = graph.get(cur.aspect());
                     if (neighbors == null || neighbors.isEmpty()) {
@@ -337,18 +375,208 @@ final class ThaumcraftResearchSolver {
                         int penalty = minimizeSpendBias
                             ? (left == 1 ? 40 : (left == 2 ? 16 : (left <= 4 ? 6 : 0)))
                             : (left == 1 ? 20 : (left == 2 ? 8 : (left <= 4 ? 3 : 0)));
-                        int stepCost = 10 + penalty;
+                        int nextCost = cur.cost() + 10 + penalty;
+                        String nvk = nq + ":" + nr + ":" + nextAsp;
+                        if (nextCost >= bestG.getOrDefault(nvk, Integer.MAX_VALUE)) {
+                            continue;
+                        }
+                        bestG.put(nvk, nextCost);
                         SearchState next = new SearchState(
-                            allStates.size(), nq, nr, nextAsp, cur.cost() + stepCost, cur.id(), true);
+                            allStates.size(), nq, nr, nextAsp, nextCost, nextCost + h, cur.id(), true);
                         allStates.add(next);
                         pq.add(next);
                     }
                 } else if (nextCell.type() == 2 && nextCell.hasAspect() && areConnected(graph, cur.aspect(), nextCell.aspect())) {
+                    int nextCost = cur.cost() + 1;
+                    String nvk = nq + ":" + nr + ":" + nextCell.aspect();
+                    if (nextCost >= bestG.getOrDefault(nvk, Integer.MAX_VALUE)) {
+                        continue;
+                    }
+                    bestG.put(nvk, nextCost);
                     SearchState next = new SearchState(
-                        allStates.size(), nq, nr, nextCell.aspect(), cur.cost() + 1, cur.id(), false);
+                        allStates.size(), nq, nr, nextCell.aspect(), nextCost, nextCost + h, cur.id(), false);
                     allStates.add(next);
                     pq.add(next);
                 }
+            }
+        }
+        return new ChainSearch(null, expansions >= MAX_QUEUE_EXPANSIONS);
+    }
+
+    /**
+     * 解耦回退求解：先在六角网格上 BFS 搜索若干条短空路径，再在 ~50 节点的要素图上求恰好 L 步、预算合法的要素链。
+     */
+    private static List<SearchState> findDecoupledChain(
+        Map<String, Cell> grid,
+        Set<String> mainComp,
+        Map<String, Integer> targetOwner,
+        Map<String, Set<String>> graph,
+        Map<String, Integer> budget) {
+
+        record GeoNode(int id, int q, int r, int parentId, int len, String startAspect) {}
+        List<GeoNode> geoAll = new ArrayList<>();
+        Deque<GeoNode> geoQueue = new ArrayDeque<>();
+        Set<String> geoVisited = new HashSet<>();
+
+        for (String mk : mainComp) {
+            Cell mc = grid.get(mk);
+            if (mc == null || !mc.hasAspect()) {
+                continue;
+            }
+            GeoNode root = new GeoNode(geoAll.size(), mc.q(), mc.r(), -1, 0, mc.aspect());
+            geoAll.add(root);
+            geoQueue.add(root);
+        }
+
+        List<List<HexCoord>> candidatePaths = new ArrayList<>();
+        List<String> candidateStarts = new ArrayList<>();
+        List<String> candidateEnds = new ArrayList<>();
+        int shortestLen = Integer.MAX_VALUE;
+
+        while (!geoQueue.isEmpty() && candidatePaths.size() < MAX_DECOUPLED_PATHS) {
+            GeoNode cur = geoQueue.poll();
+            if (cur.len() > shortestLen + MAX_DECOUPLED_EXTRA_STEPS) {
+                break;
+            }
+            for (int[] d : HEX_NEIGHBOURS) {
+                int nq = cur.q() + d[0];
+                int nr = cur.r() + d[1];
+                String nk = nq + ":" + nr;
+                if (targetOwner.containsKey(nk)) {
+                    Cell tc = grid.get(nk);
+                    if (tc != null && tc.hasAspect() && cur.len() >= 1) {
+                        List<HexCoord> path = new ArrayList<>();
+                        int cid = cur.id();
+                        while (cid >= 0) {
+                            GeoNode g = geoAll.get(cid);
+                            if (g.parentId() >= 0) {
+                                path.add(new HexCoord(g.q(), g.r()));
+                            }
+                            cid = g.parentId();
+                        }
+                        Collections.reverse(path);
+                        if (path.size() <= shortestLen) {
+                            shortestLen = path.size();
+                        }
+                        candidatePaths.add(path);
+                        candidateStarts.add(cur.startAspect());
+                        candidateEnds.add(tc.aspect());
+                        if (candidatePaths.size() >= MAX_DECOUPLED_PATHS) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                Cell nextCell = grid.get(nk);
+                if (nextCell == null || nextCell.type() != 0 || mainComp.contains(nk)) {
+                    continue;
+                }
+                String gvk = nq + ":" + nr + ":" + (cur.len() + 1) + ":" + cur.startAspect();
+                if (!geoVisited.add(gvk)) {
+                    continue;
+                }
+                // 防环：不重复踩入本路径已访问格子
+                boolean dup = false;
+                int pid = cur.id();
+                while (pid >= 0) {
+                    GeoNode p = geoAll.get(pid);
+                    if (p.q() == nq && p.r() == nr) {
+                        dup = true;
+                        break;
+                    }
+                    pid = p.parentId();
+                }
+                if (dup) {
+                    continue;
+                }
+                GeoNode next = new GeoNode(geoAll.size(), nq, nr, cur.id(), cur.len() + 1, cur.startAspect());
+                geoAll.add(next);
+                geoQueue.add(next);
+            }
+        }
+
+        for (int i = 0; i < candidatePaths.size(); i++) {
+            List<HexCoord> path = candidatePaths.get(i);
+            String startAsp = candidateStarts.get(i);
+            String endAsp = candidateEnds.get(i);
+            List<String> aspects = findAspectChainOfLength(graph, budget, startAsp, endAsp, path.size());
+            if (aspects != null && aspects.size() == path.size()) {
+                List<SearchState> result = new ArrayList<>(path.size());
+                int prevId = -1;
+                for (int s = 0; s < path.size(); s++) {
+                    HexCoord hc = path.get(s);
+                    SearchState st = new SearchState(s, hc.q(), hc.r(), aspects.get(s), (s + 1) * 10, (s + 1) * 10, prevId, true);
+                    result.add(st);
+                    prevId = s;
+                }
+                return result;
+            }
+        }
+        return null;
+    }
+
+    private static List<String> findAspectChainOfLength(
+        Map<String, Set<String>> graph,
+        Map<String, Integer> budget,
+        String startAspect,
+        String endAspect,
+        int length) {
+
+        record AspNode(int id, int step, String aspect, int parentId) {}
+        List<AspNode> all = new ArrayList<>();
+        Deque<AspNode> queue = new ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+
+        AspNode root = new AspNode(0, 0, startAspect, -1);
+        all.add(root);
+        queue.add(root);
+        int expanded = 0;
+        while (!queue.isEmpty() && expanded++ < 15_000) {
+            AspNode cur = queue.poll();
+            if (cur.step() == length) {
+                if (areConnected(graph, cur.aspect(), endAspect)) {
+                    List<String> chain = new ArrayList<>(length);
+                    int cid = cur.id();
+                    while (cid >= 0) {
+                        AspNode n = all.get(cid);
+                        if (n.parentId() >= 0) {
+                            chain.add(n.aspect());
+                        }
+                        cid = n.parentId();
+                    }
+                    Collections.reverse(chain);
+                    return chain;
+                }
+                continue;
+            }
+            Set<String> nbs = graph.get(cur.aspect());
+            if (nbs == null || nbs.isEmpty()) {
+                continue;
+            }
+            for (String nb : nbs) {
+                int avail = budget.getOrDefault(nb, 0);
+                if (avail <= 0) {
+                    continue;
+                }
+                int used = 0;
+                int cid = cur.id();
+                while (cid >= 0) {
+                    AspNode n = all.get(cid);
+                    if (n.parentId() >= 0 && nb.equals(n.aspect())) {
+                        used++;
+                    }
+                    cid = n.parentId();
+                }
+                if (used >= avail) {
+                    continue;
+                }
+                String key = (cur.step() + 1) + ":" + nb;
+                if (avail >= length && !seen.add(key)) {
+                    continue;
+                }
+                AspNode next = new AspNode(all.size(), cur.step() + 1, nb, cur.id());
+                all.add(next);
+                queue.add(next);
             }
         }
         return null;
