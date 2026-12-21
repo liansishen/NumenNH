@@ -58,8 +58,8 @@
 - 通过 `Gate#open("gregtech", "gregtech", ...)` 注册，未安装 GT5u 时零类加载跳过。
 - **通用容器兼容**：`ContainerSlots` 零硬依赖识别 ModularUI 1/2 包装的玩家背包槽、跳过幽灵槽并遵循容器 Shift-click 优先级（默认 `put` 自动避开 `special`/`charger`/`circuit`/`output` 槽）；`minecraft.put` / `minecraft.take` 支持 `{slot = ...}` 底层索引定位与 `mod:item:meta` 匹配；`minecraft.use_block` 支持 `{face = ...}` 指定点击面。
 - **物品与工具描述**：为 GT 元物品（如 `gt.metaitem.03@5535`）附加可读名称 `gt_name` 与矿辞材料 `gt_material`；为 `MetaGeneratedTool` 接入真实耐久协议（`durability_used` / `durability_max` / `durability_remaining` / `broken`）；读取电池/电动工具 EU 与流体容器内容。
-- **方块、管道与多方块描述**：`minecraft.block(pos)` 直接暴露 GT 矿石（材质/岩石/小矿/采掘等级）、管道连接（`gt_connections`）与机器/多方块（电压等级、修正后的 `gt_facing` 正面与 `gt_output_facing` 输出面、运行与进度、EU/蒸汽、蒸汽堵塞提示、虚拟编程电路号、多方块成型/维护问题与停机原因）。
-- **提供接口**：`gregtech.machine`、`gregtech.put`、`gregtech.take`、`gregtech.take_output`、`gregtech.fill_fluid`、`gregtech.drain_fluid`、`gregtech.set_circuit`、`gregtech.set_auto_output`、`gregtech.use_tool`、`gregtech.scan_ores`、`gregtech.scan_machines`。
+- **方块、管道与多方块描述**：`minecraft.block(pos)` 直接暴露 GT 矿石（材质/岩石/小矿/采掘等级）、管道连接（`gt_connections`）与机器/多方块（电压等级、修正后的 `gt_facing` 正面与 `gt_output_facing` 输出面、运行与进度、EU/蒸汽、蒸汽堵塞提示、虚拟编程电路号、多方块成型/`gt_io_mode`/维护问题与停机原因）。
+- **提供接口**：`gregtech.machine`、`gregtech.multiblock`、`gregtech.maintain`、`gregtech.put`、`gregtech.take`、`gregtech.take_output`、`gregtech.fill_fluid`、`gregtech.drain_fluid`、`gregtech.set_circuit`、`gregtech.set_auto_output`、`gregtech.use_tool`、`gregtech.scan_ores`、`gregtech.scan_machines`。
 
 ### `tconstruct`（Tinkers' Construct 联动插件）
 

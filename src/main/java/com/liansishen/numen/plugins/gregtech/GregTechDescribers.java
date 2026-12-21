@@ -31,12 +31,15 @@ import gregtech.api.items.MetaBaseItem;
 import gregtech.api.metatileentity.MetaPipeEntity;
 import gregtech.api.metatileentity.implementations.MTEBasicMachine;
 import gregtech.api.metatileentity.implementations.MTEBasicMachineBronze;
+import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTETieredMachineBlock;
 import gregtech.api.objects.ItemData;
 import gregtech.api.util.GTOreDictUnificator;
 import gregtech.common.ores.OreInfo;
 import gregtech.common.ores.OreManager;
+import gregtech.common.tileentities.machines.multi.MTEBrickedBlastFurnace;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTESteamMultiBlockBase;
 
 /**
  * GT5-Unofficial 工具真实耐久、物品摘要（含元物品名称/材料/电量/流体）与方块摘要（矿石/机器/多方块）。
@@ -162,16 +165,25 @@ final class GregTechDescribers {
     }
 
     static Integer circuitNumber(IMetaTileEntity mte) {
-        if (!(mte instanceof IConfigurationCircuitSupport ccs) || !ccs.allowSelectCircuit()) {
-            return null;
+        if (mte instanceof IConfigurationCircuitSupport ccs && ccs.allowSelectCircuit()) {
+            int slot = ccs.getCircuitSlot();
+            if (slot >= 0 && slot < mte.getSizeInventory()) {
+                ItemStack circuit = mte.getStackInSlot(slot);
+                // GTUtility.getIntegratedCircuit 生成的虚拟编程电路 stackSize 为 0，不可用 Stacks.isEmpty 判空
+                if (circuit != null && circuit.getItem() != null) {
+                    return circuit.getItemDamage();
+                }
+            }
         }
-        int slot = ccs.getCircuitSlot();
-        if (slot < 0 || slot >= mte.getSizeInventory()) {
-            return null;
+        if (mte instanceof MTEHatchInputBus bus) {
+            try {
+                List<Integer> physical = bus.getPhysicalCircuitNumbers();
+                if (physical != null && !physical.isEmpty() && physical.get(0) != null) {
+                    return physical.get(0);
+                }
+            } catch (Throwable ignored) {}
         }
-        ItemStack circuit = mte.getStackInSlot(slot);
-        // GTUtility.getIntegratedCircuit 生成的虚拟编程电路 stackSize 为 0，不可用 Stacks.isEmpty 判空
-        return circuit == null || circuit.getItem() == null ? null : circuit.getItemDamage();
+        return null;
     }
 
     /**
@@ -338,6 +350,7 @@ final class GregTechDescribers {
         @Doc("True when a steam machine's exhaust is blocked and needs venting.") Optional<Boolean> gtNeedsVenting,
         @Doc("Configured integrated circuit number (1-24) if set.") Optional<Integer> gtCircuit,
         @Doc("True when a multiblock structure is validly formed.") Optional<Boolean> gtMultiblockFormed,
+        @Doc("Where a multiblock's inputs/outputs live: hatches or controller.") Optional<String> gtIoMode,
         @Doc("Maintenance issues on a multiblock (tools needed to fix).") Optional<List<String>> gtMaintenanceIssues,
         @Doc("Reason for last machine shutdown, if shut down.") Optional<String> gtShutdownReason) {}
 
@@ -358,7 +371,7 @@ final class GregTechDescribers {
                     Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                     Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                     Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                    Optional.empty(), Optional.empty());
+                    Optional.empty(), Optional.empty(), Optional.empty());
             }
         } catch (RuntimeException ignored) {}
 
@@ -381,20 +394,32 @@ final class GregTechDescribers {
         Optional<Long> euStored = euCap > 0L ? Optional.of(gtTe.getStoredEU()) : Optional.empty();
         Optional<Long> euCapacity = euCap > 0L ? Optional.of(euCap) : Optional.empty();
         long steamCap = gtTe.getSteamCapacity();
+        long steamNow = gtTe.getStoredSteam();
+        if (mte instanceof MTESteamMultiBlockBase<?> steamMulti) {
+            try {
+                steamNow = steamMulti.getTotalSteamStored();
+                steamCap = steamMulti.getTotalSteamCapacity();
+            } catch (Throwable ignored) {}
+        }
         boolean steamPowered = gtTe.isSteampowered() || steamCap > 0L;
-        Optional<Long> steamStored = steamPowered ? Optional.of(gtTe.getStoredSteam()) : Optional.empty();
+        Optional<Long> steamStored = steamPowered ? Optional.of(steamNow) : Optional.empty();
         Optional<Long> steamCapacity = steamPowered ? Optional.of(steamCap) : Optional.empty();
         Optional<Boolean> needsVenting = mte instanceof MTEBasicMachineBronze bronze && bronze.needsSteamVenting()
             ? Optional.of(Boolean.TRUE) : Optional.empty();
         Optional<Integer> circuit = Optional.ofNullable(circuitNumber(mte));
         Optional<Boolean> multiblockFormed = Optional.empty();
+        Optional<String> ioMode = Optional.empty();
         Optional<List<String>> issues = Optional.empty();
         if (mte instanceof MTEMultiBlockBase multi) {
             multiblockFormed = Optional.of(multi.mMachine);
+            ioMode = Optional.of("hatches");
             List<String> list = maintenanceIssues(multi);
             if (!list.isEmpty()) {
                 issues = Optional.of(list);
             }
+        } else if (mte instanceof MTEBrickedBlastFurnace bbf) {
+            multiblockFormed = Optional.of(bbf.mMachine);
+            ioMode = Optional.of("controller");
         }
         Optional<String> shutdown = Optional.empty();
         if (gtTe.wasShutdown() && gtTe.getLastShutDownReason() != null) {
@@ -424,6 +449,7 @@ final class GregTechDescribers {
             needsVenting,
             circuit,
             multiblockFormed,
+            ioMode,
             issues,
             shutdown);
     }

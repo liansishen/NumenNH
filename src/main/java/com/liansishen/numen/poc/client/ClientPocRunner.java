@@ -59,6 +59,7 @@ public final class ClientPocRunner {
         VERIFY_CROPSNH,
         VERIFY_FORESTRY,
         VERIFY_TCONSTRUCT,
+        VERIFY_GREGTECH,
         LEAVING_WORLD,
         SHUTDOWN_WAIT,
         STAY_IN_WORLD,
@@ -219,6 +220,7 @@ public final class ClientPocRunner {
                 case VERIFY_CROPSNH -> stepVerifyCropsNH(mc);
                 case VERIFY_FORESTRY -> stepVerifyForestry(mc);
                 case VERIFY_TCONSTRUCT -> stepVerifyTConstruct(mc);
+                case VERIFY_GREGTECH -> stepVerifyGregTech(mc);
                 case LEAVING_WORLD -> stepLeavingWorld(mc);
                 case SHUTDOWN_WAIT -> stepShutdownWait(mc);
                 case STAY_IN_WORLD -> stepStayInWorld(mc);
@@ -411,6 +413,12 @@ public final class ClientPocRunner {
             TConstructCheckBridge.reset();
             return State.VERIFY_TCONSTRUCT;
         }
+        if ((current == State.VERIFY_NEI || current == State.VERIFY_CROPSNH
+            || current == State.VERIFY_FORESTRY || current == State.VERIFY_TCONSTRUCT)
+            && Loader.isModLoaded("gregtech")) {
+            GregTechCheckBridge.reset();
+            return State.VERIFY_GREGTECH;
+        }
         return State.LEAVING_WORLD;
     }
 
@@ -457,6 +465,18 @@ public final class ClientPocRunner {
             mc.displayGuiScreen(null);
         }
         if (TConstructCheckBridge.step()) {
+            transition(nextCheckAfter(State.VERIFY_TCONSTRUCT));
+        }
+    }
+
+    private void stepVerifyGregTech(Minecraft mc) {
+        if (mc.gameSettings != null) {
+            mc.gameSettings.pauseOnLostFocus = false;
+        }
+        if (mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame()) {
+            mc.displayGuiScreen(null);
+        }
+        if (GregTechCheckBridge.step()) {
             transition(State.LEAVING_WORLD);
         }
     }
@@ -502,6 +522,17 @@ public final class ClientPocRunner {
 
         static boolean step() {
             return com.liansishen.numen.plugins.tconstruct.TConstructSelfCheck.step();
+        }
+    }
+
+    private static final class GregTechCheckBridge {
+
+        static void reset() {
+            com.liansishen.numen.plugins.gregtech.GregTechSelfCheck.reset();
+        }
+
+        static boolean step() {
+            return com.liansishen.numen.plugins.gregtech.GregTechSelfCheck.step();
         }
     }
 

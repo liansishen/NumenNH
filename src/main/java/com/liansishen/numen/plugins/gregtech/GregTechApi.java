@@ -9,11 +9,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import net.minecraft.block.Block;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.IChatComponent;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -35,8 +36,14 @@ import com.liansishen.numen.api.sdk.Note;
 import com.liansishen.numen.api.sdk.Omitted;
 import com.liansishen.numen.api.sdk.Pending;
 import com.liansishen.numen.api.sdk.Positional;
+import com.liansishen.numen.api.sdk.SeeAlso;
 import com.liansishen.numen.api.sdk.ServerCall;
 import com.liansishen.numen.api.sdk.StackRef;
+import com.liansishen.numen.plugins.gregtech.GregTechMultiblocks.BusCandidate;
+import com.liansishen.numen.plugins.gregtech.GregTechMultiblocks.MultiblockStatus;
+import com.liansishen.numen.plugins.gregtech.GregTechMultiblocks.OwnerMultiblock;
+import com.liansishen.numen.plugins.gregtech.GregTechMultiblocks.ResolvedHatch;
+import com.liansishen.numen.plugins.minecraft.task.station.StationTaskRecord;
 import com.liansishen.numen.plugins.minecraft.task.station.StationTaskRecord.Deed;
 import com.liansishen.numen.plugins.minecraft.task.station.StationTaskRecord.Move;
 import com.liansishen.numen.plugins.minecraft.tools.station.Stations;
@@ -44,6 +51,7 @@ import com.liansishen.numen.script.ApiError;
 import com.liansishen.numen.script.ErrorKind;
 
 import gregtech.api.GregTechAPI;
+import gregtech.api.enums.ItemList;
 import gregtech.api.interfaces.IConfigurationCircuitSupport;
 import gregtech.api.interfaces.IOreMaterial;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
@@ -52,6 +60,8 @@ import gregtech.api.metatileentity.implementations.MTEBasicMachine;
 import gregtech.api.metatileentity.implementations.MTEBasicMachineBronze;
 import gregtech.api.metatileentity.implementations.MTEBasicTank;
 import gregtech.api.metatileentity.implementations.MTEHatchInput;
+import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
+import gregtech.api.metatileentity.implementations.MTEHatchMultiInput;
 import gregtech.api.metatileentity.implementations.MTEHatchOutput;
 import gregtech.api.metatileentity.implementations.MTEHatchOutputBus;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
@@ -61,9 +71,14 @@ import gregtech.common.blocks.GTBlockOre;
 import gregtech.common.covers.Cover;
 import gregtech.common.ores.OreInfo;
 import gregtech.common.ores.OreManager;
+import gregtech.common.tileentities.machines.multi.MTEBrickedBlastFurnace;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSteamBusInput;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSteamBusOutput;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTEHatchCustomFluidBase;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTESteamMultiBlockBase;
 
 /**
- * GT5-Unofficial Lua API：机器/管道检查、矿石与机器扫描、槽位语义装卸、流体单元灌装/抽液、虚拟电路、自动输出开关与 GT 工具九宫格交互。
+ * GT5-Unofficial Lua API：机器/管道/多方块拓扑检查、多电路输入总线智能路由、维护仓真工具修护、流体灌装/抽液、虚拟电路与九宫格工具交互。
  */
 public final class GregTechApi {
 
@@ -75,9 +90,9 @@ public final class GregTechApi {
 
     private GregTechApi() {}
 
-    // ---- machine ----
+    // ---- 公共结构 ----
 
-    public record PosArgs(@Doc("The block position of the GregTech machine or pipe.") BlockPos pos) {}
+    public record PosArgs(@Doc("The block position of the GregTech machine, hatch, pipe, or multiblock.") BlockPos pos) {}
 
     public record SlotDetail(int slot, String role, Optional<String> item, Optional<String> name, int count) {}
 
@@ -108,6 +123,11 @@ public final class GregTechApi {
         Optional<Boolean> muffled,
         Optional<Integer> circuit,
         Optional<Boolean> multiblockFormed,
+        Optional<String> ioMode,
+        Optional<BlockPos> controllerPos,
+        Optional<String> controllerName,
+        Optional<String> lockedItem,
+        Optional<String> lockedFluid,
         Optional<Integer> efficiencyPercent,
         List<String> maintenanceIssues,
         List<String> connections,
@@ -117,8 +137,11 @@ public final class GregTechApi {
         List<FluidDetail> fluids,
         List<String> infoLines) {}
 
-    @Fn("Inspect a GregTech machine, hatch, pipe, or multiblock in full: complete slot layout (including empty slots) with roles, fluids with roles and capacity, EU/steam, EU/t, auto-output flags, covers, connections, circuit, maintenance issues, multiblock hatches, and scanner info lines.")
+    // ---- machine ----
+
+    @Fn("Inspect a GregTech machine, hatch, pipe, or multiblock in full: slot layout with roles, fluids, EU/steam, auto-output flags, covers, connections, circuit, io_mode, owning controller (for hatches), lock filters, maintenance issues, multiblock hatch counts, and scanner info lines.")
     @Example("local m = gregtech.machine({x = -210, y = 59, z = 167})\nprint(m.name, m.front_facing, m.output_facing, m.circuit)")
+    @SeeAlso({"gregtech.multiblock", "gregtech.scan_machines"})
     public static MachineDetails machine(ServerCall call, PosArgs args) {
         NumenPlayer her = call.her();
         WorldServer world = her.getServerForPlayer();
@@ -129,7 +152,7 @@ public final class GregTechApi {
         }
         IMetaTileEntity mte = gtTe.getMetaTileEntity();
         String name = GregTechDescribers.stripFormatting(mte != null ? mte.getLocalName() : gtTe.getInventoryName());
-        double dist = Math.round(Math.sqrt(her.getDistanceSq(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)) * 10.0) / 10.0;
+        double dist = GregTechMultiblocks.distanceTo(her, pos);
         String frontFacing = GregTechDescribers.frontFacing(gtTe, mte);
         Optional<String> outputFacing = Optional.ofNullable(GregTechDescribers.outputFacing(gtTe, mte));
         Optional<Integer> eut = Optional.empty();
@@ -139,10 +162,17 @@ public final class GregTechApi {
         Optional<Boolean> disableFilter = Optional.empty();
         Optional<Boolean> muffled = Optional.of(gtTe.isMuffled());
         Optional<Boolean> multiblockFormed = Optional.empty();
+        Optional<String> ioMode = Optional.ofNullable(GregTechMultiblocks.ioMode(mte));
+        Optional<BlockPos> controllerPos = Optional.empty();
+        Optional<String> controllerName = Optional.empty();
+        Optional<String> lockedItem = Optional.ofNullable(GregTechMultiblocks.lockedItemOf(mte));
+        Optional<String> lockedFluid = Optional.ofNullable(GregTechMultiblocks.lockedFluidOf(mte));
         Optional<Integer> efficiency = Optional.empty();
         List<String> issues = List.of();
         List<String> connections = GregTechDescribers.pipeConnections(mte);
         Map<String, Integer> hatches = new LinkedHashMap<>();
+        long steamStored = gtTe.getStoredSteam();
+        long steamCap = gtTe.getSteamCapacity();
 
         if (mte instanceof MTEBasicMachine bm) {
             if (bm.mEUt != 0) {
@@ -152,7 +182,12 @@ public final class GregTechApi {
             fluidAuto = Optional.of(bm.mFluidTransfer);
             inputFromOut = Optional.of(bm.mAllowInputFromOutputSide);
             disableFilter = Optional.of(bm.mDisableFilter);
+        } else if (mte instanceof MTEHatchInputBus ib) {
+            disableFilter = Optional.of(ib.disableFilter);
+        } else if (mte instanceof MTEHatchInput ih) {
+            disableFilter = Optional.of(ih.disableFilter);
         }
+
         if (mte instanceof MTEMultiBlockBase multi) {
             multiblockFormed = Optional.of(multi.mMachine);
             efficiency = Optional.of(multi.mEfficiency / 100);
@@ -160,28 +195,26 @@ public final class GregTechApi {
                 eut = Optional.of(multi.mEUt);
             }
             issues = GregTechDescribers.maintenanceIssues(multi);
-            if (multi.mInputBusses != null && !multi.mInputBusses.isEmpty()) {
-                hatches.put("input_bus", multi.mInputBusses.size());
+            for (GregTechMultiblocks.RawHatch rh : GregTechMultiblocks.collectRawHatches(multi)) {
+                hatches.merge(rh.role(), 1, Integer::sum);
             }
-            if (multi.mOutputBusses != null && !multi.mOutputBusses.isEmpty()) {
-                hatches.put("output_bus", multi.mOutputBusses.size());
+            if (multi instanceof MTESteamMultiBlockBase<?> steam) {
+                try {
+                    steamStored = steam.getTotalSteamStored();
+                    steamCap = steam.getTotalSteamCapacity();
+                } catch (Throwable ignored) {}
             }
-            if (multi.mInputHatches != null && !multi.mInputHatches.isEmpty()) {
-                hatches.put("input_hatch", multi.mInputHatches.size());
-            }
-            if (multi.mOutputHatches != null && !multi.mOutputHatches.isEmpty()) {
-                hatches.put("output_hatch", multi.mOutputHatches.size());
-            }
-            if (multi.mEnergyHatches != null && !multi.mEnergyHatches.isEmpty()) {
-                hatches.put("energy_hatch", multi.mEnergyHatches.size());
-            }
-            if (multi.mMaintenanceHatches != null && !multi.mMaintenanceHatches.isEmpty()) {
-                hatches.put("maintenance_hatch", multi.mMaintenanceHatches.size());
+        } else if (mte instanceof MTEBrickedBlastFurnace bbf) {
+            multiblockFormed = Optional.of(bbf.mMachine);
+        } else {
+            OwnerMultiblock owner = GregTechMultiblocks.findOwnerMultiblock(world, pos);
+            if (owner != null) {
+                controllerPos = Optional.of(owner.pos());
+                controllerName = Optional.of(owner.name());
             }
         }
         boolean needsVenting = mte instanceof MTEBasicMachineBronze bronze && bronze.needsSteamVenting();
 
-        // 覆盖板
         Map<String, String> covers = new LinkedHashMap<>();
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             if (gtTe.hasCoverAtSide(side)) {
@@ -197,7 +230,87 @@ public final class GregTechApi {
             }
         }
 
-        // 完整槽位布局（包含空槽；虚拟编程电路 stackSize == 0 亦照常展示）
+        List<SlotDetail> slots = describeAllSlots(gtTe, mte);
+        List<FluidDetail> fluids = describeFluids(gtTe, mte);
+        List<String> infoLines = GregTechMultiblocks.readInfoLines(gtTe);
+
+        return new MachineDetails(
+            name,
+            gtTe.getMetaTileID(),
+            pos.immutable(),
+            dist,
+            Optional.ofNullable(GregTechDescribers.tierName(mte)),
+            frontFacing,
+            outputFacing,
+            gtTe.isActive(),
+            gtTe.isAllowedToWork(),
+            gtTe.getProgress(),
+            gtTe.getMaxProgress(),
+            eut,
+            gtTe.getStoredEU(),
+            gtTe.getEUCapacity(),
+            steamStored,
+            steamCap,
+            needsVenting,
+            itemAuto,
+            fluidAuto,
+            inputFromOut,
+            disableFilter,
+            muffled,
+            Optional.ofNullable(GregTechDescribers.circuitNumber(mte)),
+            multiblockFormed,
+            ioMode,
+            controllerPos,
+            controllerName,
+            lockedItem,
+            lockedFluid,
+            efficiency,
+            issues,
+            connections,
+            hatches,
+            covers,
+            slots,
+            fluids,
+            infoLines);
+    }
+
+    // ---- multiblock ----
+
+    @Fn("Inspect a GregTech multiblock topology in full from either its controller or any attached hatch: io_mode (hatches vs controller), formed status, energy/steam totals, coil heating capacity, separation/batch/voiding modes, muffler obstruction, maintenance issues, and every hatch with coordinates, 1-based index, circuit, locks, items, and fluids.")
+    @Example("local mb = gregtech.multiblock({x = -210, y = 59, z = 167})\nprint(mb.name, mb.io_mode, mb.formed, #mb.hatches)")
+    @SeeAlso({"gregtech.scan_machines", "gregtech.maintain", "gregtech.put"})
+    public static MultiblockStatus multiblock(ServerCall call, PosArgs args) {
+        WorldServer world = call.her().getServerForPlayer();
+        return GregTechMultiblocks.snapshotMultiblock(world, call.her(), args.pos());
+    }
+
+    // ---- maintain ----
+
+    public record MaintainArgs(
+        @Doc("Block position of the multiblock controller or maintenance hatch.") BlockPos pos,
+        @Doc("Duct tape usage policy: auto (default, use tools first and tape remaining), always, or never.")
+        @Omitted("auto") Optional<String> ductTape) {}
+
+    public record MaintainResult(
+        @Doc("True when all maintenance issues are cleared.") boolean repaired,
+        @Doc("World block position of the maintenance hatch.") BlockPos hatchPos,
+        @Doc("Issues fixed during this call.") List<String> fixed,
+        @Doc("Issues still remaining.") List<String> remaining,
+        @Doc("Items/tools actually used.") List<String> toolsUsed,
+        @Doc("Actionable hint (e.g. missing tool/solder, or re-enabling a disabled controller with soft_mallet).") Optional<String> hint) {}
+
+    @Fn("Walk up to a multiblock's maintenance hatch and repair pending maintenance issues using real GT tools and soldering material (or duct tape) from your inventory.")
+    @Example("local r = gregtech.maintain({x = -210, y = 59, z = 167})\nprint(r.repaired, #r.remaining)")
+    @Example("gregtech.maintain({x = -210, y = 59, z = 167}, {duct_tape = \"never\"})")
+    @SeeAlso({"gregtech.multiblock"})
+    public static Pending<MaintainResult> maintain(ServerCall call, MaintainArgs args) {
+        String mode = GregTechMultiblocks.parseDuctTapeMode(args.ductTape());
+        return call.sync(new GregTechMaintainTaskRecord(call, args.pos(), mode));
+    }
+
+    // ---- 槽位与流体描述工具（供 GregTechMultiblocks 复用） ----
+
+    static List<SlotDetail> describeAllSlots(IGregTechTileEntity gtTe, IMetaTileEntity mte) {
         List<SlotDetail> slots = new ArrayList<>();
         int invSize = gtTe.getSizeInventory();
         for (int i = 0; i < invSize; i++) {
@@ -217,58 +330,7 @@ public final class GregTechApi {
                 slots.add(new SlotDetail(i, role, Optional.empty(), Optional.empty(), 0));
             }
         }
-
-        // 流体槽明细（包含空槽容量与角色）
-        List<FluidDetail> fluids = describeFluids(gtTe, mte);
-
-        // 扫描仪信息文本
-        List<String> infoLines = new ArrayList<>();
-        try {
-            List<IChatComponent> rawInfo = new ArrayList<>();
-            gtTe.getInfoData(rawInfo);
-            for (IChatComponent comp : rawInfo) {
-                if (comp != null) {
-                    String text = GregTechDescribers.stripFormatting(comp.getUnformattedText());
-                    if (!text.isEmpty()) {
-                        infoLines.add(text);
-                    }
-                }
-            }
-        } catch (RuntimeException ignored) {}
-
-        return new MachineDetails(
-            name,
-            gtTe.getMetaTileID(),
-            pos.immutable(),
-            dist,
-            Optional.ofNullable(GregTechDescribers.tierName(mte)),
-            frontFacing,
-            outputFacing,
-            gtTe.isActive(),
-            gtTe.isAllowedToWork(),
-            gtTe.getProgress(),
-            gtTe.getMaxProgress(),
-            eut,
-            gtTe.getStoredEU(),
-            gtTe.getEUCapacity(),
-            gtTe.getStoredSteam(),
-            gtTe.getSteamCapacity(),
-            needsVenting,
-            itemAuto,
-            fluidAuto,
-            inputFromOut,
-            disableFilter,
-            muffled,
-            Optional.ofNullable(GregTechDescribers.circuitNumber(mte)),
-            multiblockFormed,
-            efficiency,
-            issues,
-            connections,
-            hatches,
-            covers,
-            slots,
-            fluids,
-            infoLines);
+        return slots;
     }
 
     private static String circuitDisplayName(String role, ItemStack stack) {
@@ -278,7 +340,7 @@ public final class GregTechApi {
         return GregTechDescribers.gtItemName(stack);
     }
 
-    private static List<FluidDetail> describeFluids(IGregTechTileEntity gtTe, IMetaTileEntity mte) {
+    static List<FluidDetail> describeFluids(IGregTechTileEntity gtTe, IMetaTileEntity mte) {
         List<FluidDetail> fluids = new ArrayList<>();
         if (mte instanceof MTEBasicMachine bm) {
             IFluidTank inTank = bm.getFluidTank();
@@ -289,6 +351,18 @@ public final class GregTechApi {
             if (outTank != null && outTank.getCapacity() > 0) {
                 fluids.add(fluidDetail(1, "output", outTank.getFluid(), outTank.getCapacity()));
             }
+            return fluids;
+        }
+        if (mte instanceof MTEHatchMultiInput multiIn) {
+            int maxTypes = multiIn.getMaxType();
+            int cap = multiIn.mCapacityPer;
+            for (int i = 0; i < maxTypes; i++) {
+                fluids.add(fluidDetail(i, "input", multiIn.getFluid(i), cap));
+            }
+            return fluids;
+        }
+        if (mte instanceof MTEHatchCustomFluidBase customFluid) {
+            fluids.add(fluidDetail(0, "input", customFluid.getFluid(), customFluid.getCapacity()));
             return fluids;
         }
         FluidTankInfo[] infos = gtTe.getTankInfo(ForgeDirection.UNKNOWN);
@@ -317,6 +391,24 @@ public final class GregTechApi {
         if (mte instanceof IConfigurationCircuitSupport ccs && ccs.allowSelectCircuit() && slot == ccs.getCircuitSlot()) {
             return "circuit";
         }
+        if (mte instanceof MTEBrickedBlastFurnace) {
+            if (slot >= 0 && slot < 3) {
+                return "input";
+            }
+            if (slot >= 3 && slot < 6) {
+                return "output";
+            }
+            return "other";
+        }
+        if (mte instanceof MTEMultiBlockBase) {
+            return slot == 1 ? "controller" : "other";
+        }
+        if (mte instanceof MTEHatchInputBus || mte instanceof MTEHatchSteamBusInput) {
+            return "input";
+        }
+        if (mte instanceof MTEHatchOutputBus || mte instanceof MTEHatchSteamBusOutput) {
+            return "output";
+        }
         if (mte instanceof MTEBasicMachine bm) {
             int inStart = bm.getInputSlot();
             if (slot >= inStart && slot < inStart + bm.mInputSlotCount) {
@@ -337,72 +429,112 @@ public final class GregTechApi {
             }
             return "other";
         }
-        if (mte instanceof MTEHatchOutputBus) {
-            return "output";
-        }
         return "slot";
     }
 
     // ---- put / take ----
 
     public record PutArgs(
-        @Doc("The GregTech machine position.") BlockPos pos,
+        @Doc("The GregTech machine, input bus, or multiblock controller position.") BlockPos pos,
         @Doc("The item to put in (supports mod:item:meta, mod:item@meta, or an inventory entry).") StackRef item,
         @Doc("How many items to put in.")
         @Omitted("put all you carry of it")
         @Positional Optional<Integer> count,
-        @Doc("Target slot role: input (default), special (mold/lens), or charger (battery).")
+        @Doc("Target slot role: input (default), special (mold/lens), charger (battery), or controller (multiblock slot 1).")
         @Omitted("input") Optional<String> role,
-        @Doc("Explicit underlying inventory slot index (overrides role).")
-        @Omitted("select slots by role") Optional<Integer> slot) {}
+        @Doc("Explicit underlying inventory slot index (overrides role and multiblock routing).")
+        @Omitted("select slots by role") Optional<Integer> slot,
+        @Doc("Target input bus virtual circuit number (0-24, 0 = no circuit) when routing from a multiblock controller.")
+        @Omitted("auto-route only when there is a single bus or all buses share one circuit") Optional<Integer> circuit,
+        @Doc("Explicit 1-based input bus index from gregtech.multiblock(pos).hatches when routing from a multiblock controller.")
+        @Omitted("auto-select input bus") Optional<Integer> bus) {}
 
-    @Fn("Walk up to a GregTech machine, open it, put items into slots matching a role (input, special, charger) or an explicit slot index, and close it.")
-    @Example("gregtech.put({x = -210, y = 59, z = 167}, \"gregtech:gt.metaitem.03:5535\", 8)")
-    @Example("gregtech.put(machine, \"gregtech:gt.metaitem.01:32301\", 1, {role = \"special\"})")
+    @Fn("Walk up to a GregTech machine or input bus (auto-routing from a hatch-based multiblock controller), open it, put items into slots matching a role or circuit-matched input bus, and close it.")
+    @Example("gregtech.put({x = -210, y = 59, z = 167}, \"minecraft:iron_ingot\", 8)")
+    @Example("gregtech.put({x = -210, y = 59, z = 167}, \"minecraft:iron_ingot\", 1, {circuit = 11})")
+    @Example("gregtech.put({x = -210, y = 59, z = 167}, \"minecraft:iron_ingot\", 1, {bus = 2})")
+    @SeeAlso({"gregtech.multiblock", "gregtech.set_circuit", "gregtech.take_output"})
     public static Pending<Integer> put(ServerCall call, PutArgs args) {
         BlockPos pos = args.pos();
         WorldServer world = call.her().getServerForPlayer();
         IGregTechTileEntity gtTe = requireMachine(world, pos);
         IMetaTileEntity mte = gtTe.getMetaTileEntity();
+        String role = args.role().map(s -> s.trim().toLowerCase(Locale.ROOT)).orElse("input");
+        Stacks.Which which = args.item().in(call.her().inventory);
+        Integer circuitFilter = GregTechMultiblocks.normalizeCircuitFilter(args.circuit());
+        Integer explicitBus = args.bus().orElse(null);
+
+        BlockPos targetPos = pos;
+        IGregTechTileEntity targetGt = gtTe;
+        IMetaTileEntity targetMte = mte;
+        String stationLabel = "GregTech machine";
+
+        if (args.slot().isEmpty() && mte instanceof MTEMultiBlockBase multi && !"controller".equals(role)) {
+            if (!multi.mMachine) {
+                throw new ApiError(ErrorKind.FAILED,
+                    "multiblock at " + fmtPos(pos) + " is not formed yet; cannot route to input bus", null);
+            }
+            if (!"input".equals(role)) {
+                throw new ApiError(ErrorKind.BAD_ARGUMENT,
+                    "hatch-based multiblock controllers only support role = \"input\" (auto-routed to input bus) or role = \"controller\" (slot 1)",
+                    null);
+            }
+            boolean sep = false;
+            try {
+                sep = multi.supportsInputSeparation() && multi.isInputSeparationEnabled();
+            } catch (Throwable ignored) {}
+            List<BusCandidate> candidates = GregTechMultiblocks.buildInputBusCandidates(multi, which);
+            BusCandidate chosen = GregTechMultiblocks.selectInputBusCandidate(candidates, explicitBus, circuitFilter, sep);
+            targetPos = chosen.pos();
+            targetGt = requireMachine(world, targetPos);
+            targetMte = targetGt.getMetaTileEntity();
+            stationLabel = "input bus #" + chosen.index()
+                + (chosen.circuit() != null ? " (circuit #" + chosen.circuit() + ")" : "");
+        } else if (GregTechMultiblocks.isMeHatch(mte)) {
+            throw new ApiError(ErrorKind.FAILED, "ME hatches cannot be filled manually", null);
+        }
+
         int[] targetSlots;
         String label;
         if (args.slot().isPresent()) {
             int s = args.slot().get();
-            if (s < 0 || s >= gtTe.getSizeInventory()) {
-                throw new ApiError(ErrorKind.BAD_ARGUMENT, "slot " + s + " is out of range (0-" + (gtTe.getSizeInventory() - 1) + ")", null);
+            if (s < 0 || s >= targetGt.getSizeInventory()) {
+                throw new ApiError(ErrorKind.BAD_ARGUMENT, "slot " + s + " is out of range (0-" + (targetGt.getSizeInventory() - 1) + ")", null);
             }
             targetSlots = new int[] { s };
             label = "slot " + s;
         } else {
-            String role = args.role().map(s -> s.trim().toLowerCase(Locale.ROOT)).orElse("input");
-            targetSlots = slotsForRole(gtTe, mte, role, true);
+            targetSlots = slotsForRole(targetGt, targetMte, role, true);
             if (targetSlots.length == 0) {
                 throw new ApiError(ErrorKind.FAILED, "this GregTech machine has no " + role + " slots", null);
             }
             label = role;
         }
-        Move move = Move.putSlots(args.item().in(call.her().inventory), args.count().orElse(null), targetSlots, label);
-        return Stations.at(call, pos, null, "GregTech machine", List.of(move), () -> move.moved().count());
+        Move move = Move.putSlots(which, args.count().orElse(null), targetSlots, label);
+        return openGtStation(call, targetPos, stationLabel, List.of(move), () -> move.moved().count());
     }
 
     public record TakeArgs(
-        @Doc("The GregTech machine or hatch position.") BlockPos pos,
+        @Doc("The GregTech machine, hatch, or multiblock controller position.") BlockPos pos,
         @Doc("Maximum total items to take.")
         @Omitted("take everything matching")
         @Positional Optional<Integer> count,
-        @Doc("Source slot role: output (default), input, special, or charger.")
+        @Doc("Source slot role: output (default), input, special, charger, or controller.")
         @Omitted("output") Optional<String> role,
         @Doc("Optional item filter (supports mod:item, mod:item:meta, mod:item@meta).")
         @Omitted("take any item in the selected slots") Optional<StackRef> item,
-        @Doc("Explicit underlying inventory slot index (overrides role).")
-        @Omitted("select slots by role") Optional<Integer> slot) {}
+        @Doc("Explicit underlying inventory slot index (overrides role and multiblock routing).")
+        @Omitted("select slots by role") Optional<Integer> slot,
+        @Doc("Explicit 1-based bus index from gregtech.multiblock(pos).hatches when routing from a multiblock controller.")
+        @Omitted("pick the first non-empty matching bus") Optional<Integer> bus) {}
 
     public record TakenOutput(String item, String name, int count) {}
 
-    @Fn("Walk up to a GregTech machine or bus, open it, pull items from slots matching a role (output, input, special, charger) or an explicit slot index, and close it.")
+    @Fn("Walk up to a GregTech machine or bus (auto-routing from a hatch-based multiblock controller), open it, pull items from matching slots, and close it.")
     @Example("gregtech.take({x = -210, y = 59, z = 167})")
-    @Example("gregtech.take(machine, 1, {role = \"special\"})")
-    @Example("gregtech.take(machine, {item = \"gregtech:gt.metaitem.01:2035\"})")
+    @Example("gregtech.take({x = -210, y = 59, z = 167}, 1, {role = \"special\"})")
+    @Example("gregtech.take({x = -210, y = 59, z = 167}, {role = \"input\", bus = 2})")
+    @SeeAlso({"gregtech.take_output", "gregtech.multiblock"})
     public static Pending<List<TakenOutput>> take(ServerCall call, TakeArgs args) {
         int limit = args.count().orElse(Integer.MAX_VALUE);
         if (limit < 1) {
@@ -411,21 +543,85 @@ public final class GregTechApi {
         BlockPos pos = args.pos();
         WorldServer world = call.her().getServerForPlayer();
         IGregTechTileEntity gtTe = requireMachine(world, pos);
-        if (args.slot().isPresent()) {
-            int s = args.slot().get();
-            if (s < 0 || s >= gtTe.getSizeInventory()) {
-                throw new ApiError(ErrorKind.BAD_ARGUMENT, "slot " + s + " is out of range (0-" + (gtTe.getSizeInventory() - 1) + ")", null);
-            }
-        }
+        IMetaTileEntity mte = gtTe.getMetaTileEntity();
         String role = args.role().map(s -> s.trim().toLowerCase(Locale.ROOT)).orElse("output");
         Stacks.Which filter = args.item().map(StackRef::toWhich).orElse(null);
         Integer explicitSlot = args.slot().orElse(null);
-        return pullFromSlots(call, pos, limit, explicitSlot, role, filter);
+        Integer explicitBus = args.bus().orElse(null);
+
+        BlockPos targetPos = pos;
+        String stationLabel = "GregTech machine";
+        if (explicitSlot == null && mte instanceof MTEMultiBlockBase multi && !"controller".equals(role)) {
+            ResolvedHatch<IMetaTileEntity> picked = routeTakeBus(multi, role, explicitBus, filter);
+            targetPos = picked.pos();
+            stationLabel = role + " bus #" + picked.index();
+        } else if (explicitSlot != null) {
+            if (explicitSlot < 0 || explicitSlot >= gtTe.getSizeInventory()) {
+                throw new ApiError(ErrorKind.BAD_ARGUMENT, "slot " + explicitSlot + " is out of range (0-" + (gtTe.getSizeInventory() - 1) + ")", null);
+            }
+        }
+        return pullFromSlots(call, targetPos, stationLabel, limit, explicitSlot, role, filter);
+    }
+
+    private static ResolvedHatch<IMetaTileEntity> routeTakeBus(
+        MTEMultiBlockBase multi, String role, Integer explicitBus, Stacks.Which filter) {
+        if (!multi.mMachine) {
+            throw new ApiError(ErrorKind.FAILED, "this multiblock is not formed yet; cannot route to " + role + " bus", null);
+        }
+        List<ResolvedHatch<IMetaTileEntity>> buses;
+        if ("output".equals(role)) {
+            buses = GregTechMultiblocks.outputBuses(multi);
+        } else if ("input".equals(role)) {
+            buses = GregTechMultiblocks.inputBuses(multi);
+        } else {
+            throw new ApiError(ErrorKind.BAD_ARGUMENT,
+                "hatch-based multiblock controllers only support role = \"output\", \"input\", or \"controller\"", null);
+        }
+        if (buses.isEmpty()) {
+            throw new ApiError(ErrorKind.FAILED, "this multiblock has no " + role + " buses attached", null);
+        }
+        if (explicitBus != null) {
+            int idx = GregTechMultiblocks.normalizeBusIndex(Optional.of(explicitBus), buses.size(), role + " bus");
+            ResolvedHatch<IMetaTileEntity> rh = buses.get(idx - 1);
+            if (GregTechMultiblocks.isMeHatch(rh.hatch())) {
+                throw new ApiError(ErrorKind.FAILED,
+                    role + " bus #" + idx + " at " + fmtPos(rh.pos()) + " is an ME hatch", null);
+            }
+            return rh;
+        }
+        for (ResolvedHatch<IMetaTileEntity> rh : buses) {
+            if (GregTechMultiblocks.isMeHatch(rh.hatch())) {
+                continue;
+            }
+            int[] slots = slotsForRole(rh.gtTe(), rh.hatch(), role, false);
+            for (int s : slots) {
+                ItemStack st = rh.gtTe().getStackInSlot(s);
+                if (!Stacks.isEmpty(st) && (filter == null || filter.matches(st))) {
+                    return rh;
+                }
+            }
+        }
+        throw new ApiError(ErrorKind.NOT_FOUND, "no matching items found in any manual " + role + " bus", null);
     }
 
     private static int[] slotsForRole(IGregTechTileEntity gtTe, IMetaTileEntity mte, String role, boolean forPut) {
         return switch (role) {
             case "input" -> {
+                if (mte instanceof MTEBrickedBlastFurnace) {
+                    yield new int[] { 0, 1, 2 };
+                }
+                if (mte instanceof MTEHatchInputBus || mte instanceof MTEHatchSteamBusInput) {
+                    int circuitSlot = (mte instanceof IConfigurationCircuitSupport ccs && ccs.allowSelectCircuit())
+                        ? ccs.getCircuitSlot() : -1;
+                    List<Integer> list = new ArrayList<>();
+                    int size = gtTe.getSizeInventory();
+                    for (int i = 0; i < size; i++) {
+                        if (i != circuitSlot) {
+                            list.add(i);
+                        }
+                    }
+                    yield list.stream().mapToInt(Integer::intValue).toArray();
+                }
                 if (mte instanceof MTEBasicMachine bm) {
                     int start = bm.getInputSlot();
                     List<Integer> list = new ArrayList<>();
@@ -439,6 +635,7 @@ public final class GregTechApi {
                 yield collectByRole(gtTe, mte, "slot", forPut);
             }
             case "output" -> outputSlotsOf(gtTe, mte);
+            case "controller" -> gtTe.getSizeInventory() > 1 ? new int[] { 1 } : new int[0];
             case "special" -> {
                 if (mte instanceof MTEBasicMachine bm) {
                     int idx = bm.getSpecialSlotIndex();
@@ -454,7 +651,7 @@ public final class GregTechApi {
                 yield new int[0];
             }
             default -> throw new ApiError(ErrorKind.BAD_ARGUMENT,
-                "invalid role \"" + role + "\": expected input, output, special, or charger", null);
+                "invalid role \"" + role + "\": expected input, output, special, charger, or controller", null);
         };
     }
 
@@ -477,25 +674,36 @@ public final class GregTechApi {
     // ---- take_output ----
 
     public record TakeOutputArgs(
-        @Doc("The GregTech machine or output bus position.") BlockPos pos,
+        @Doc("The GregTech machine, output bus, or multiblock controller position.") BlockPos pos,
         @Doc("Maximum total items to take.")
         @Omitted("take everything in output slots")
-        @Positional Optional<Integer> count) {}
+        @Positional Optional<Integer> count,
+        @Doc("Explicit 1-based output bus index when routing from a multiblock controller.")
+        @Omitted("pick the first non-empty output bus") Optional<Integer> bus) {}
 
-    @Fn("Walk up to a GregTech machine or output bus, open it, pull items from its output slots into your inventory, and close it.")
+    @Fn("Walk up to a GregTech machine or output bus (auto-routing from a multiblock controller), pull items from output slots into your inventory, and close it.")
     @Example("local items = gregtech.take_output({x = -210, y = 59, z = 167})\nfor _, it in ipairs(items) do print(it.name, it.count) end")
+    @SeeAlso({"gregtech.take", "gregtech.multiblock"})
     public static Pending<List<TakenOutput>> takeOutput(ServerCall call, TakeOutputArgs args) {
         int limit = args.count().orElse(Integer.MAX_VALUE);
         if (limit < 1) {
             throw new ApiError(ErrorKind.BAD_ARGUMENT, "count must be at least 1; got " + limit, null);
         }
         BlockPos pos = args.pos();
-        requireMachine(call.her().getServerForPlayer(), pos);
-        return pullFromSlots(call, pos, limit, null, "output", null);
+        IGregTechTileEntity gtTe = requireMachine(call.her().getServerForPlayer(), pos);
+        IMetaTileEntity mte = gtTe.getMetaTileEntity();
+        BlockPos targetPos = pos;
+        String stationLabel = "GregTech machine";
+        if (mte instanceof MTEMultiBlockBase multi) {
+            ResolvedHatch<IMetaTileEntity> picked = routeTakeBus(multi, "output", args.bus().orElse(null), null);
+            targetPos = picked.pos();
+            stationLabel = "output bus #" + picked.index();
+        }
+        return pullFromSlots(call, targetPos, stationLabel, limit, null, "output", null);
     }
 
     private static Pending<List<TakenOutput>> pullFromSlots(
-        ServerCall call, BlockPos pos, int limit, Integer explicitSlot, String role, Stacks.Which filter) {
+        ServerCall call, BlockPos pos, String stationLabel, int limit, Integer explicitSlot, String role, Stacks.Which filter) {
         AtomicReference<List<TakenOutput>> takenRef = new AtomicReference<>(List.of());
         String label = explicitSlot != null ? "slot " + explicitSlot : role;
         Deed pull = new Deed((menu, her) -> {
@@ -550,10 +758,13 @@ public final class GregTechApi {
             }
             return "took " + String.join(", ", summary) + " from " + label;
         });
-        return Stations.at(call, pos, null, "GregTech machine", List.of(pull), takenRef::get);
+        return openGtStation(call, pos, stationLabel, List.of(pull), takenRef::get);
     }
 
     private static int[] outputSlotsOf(IGregTechTileEntity gtTe, IMetaTileEntity mte) {
+        if (mte instanceof MTEBrickedBlastFurnace) {
+            return new int[] { 3, 4, 5 };
+        }
         if (mte instanceof MTEBasicMachine bm && bm.mOutputItems != null) {
             int start = bm.getOutputSlot();
             int len = bm.mOutputItems.length;
@@ -565,7 +776,7 @@ public final class GregTechApi {
             }
             return list.stream().mapToInt(Integer::intValue).toArray();
         }
-        if (mte instanceof MTEHatchOutputBus) {
+        if (mte instanceof MTEHatchOutputBus || mte instanceof MTEHatchSteamBusOutput) {
             int size = gtTe.getSizeInventory();
             int[] all = new int[size];
             for (int i = 0; i < size; i++) {
@@ -590,24 +801,30 @@ public final class GregTechApi {
     // ---- fill_fluid / drain_fluid ----
 
     public record FillFluidArgs(
-        @Doc("The GregTech machine, fluid hatch, or tank position.") BlockPos pos,
-        @Doc("Filled fluid container item in your inventory (e.g. Oxygen Cell, water bucket, Universal Fluid Cell).") StackRef item,
+        @Doc("The GregTech machine, fluid hatch, tank, or multiblock controller position.") BlockPos pos,
+        @Doc("Filled fluid container item in your inventory (e.g. Oxygen Cell, Steam Cell, water bucket).") StackRef item,
         @Doc("Maximum number of containers to pour in.")
         @Omitted("pour until containers run out or tank is full")
         @Positional Optional<Integer> count,
-        @Doc("Optional tank index for multi-tank hatches.")
-        @Omitted("pick the matching or first available input tank") Optional<Integer> tank) {}
+        @Doc("Optional tank index for multi-input fluid hatches (0-based).")
+        @Omitted("pick the matching or first available input tank") Optional<Integer> tank,
+        @Doc("Explicit 1-based input hatch index when routing from a multiblock controller.")
+        @Omitted("auto-pick matching input hatch") Optional<Integer> hatch) {}
 
     public record DrainFluidArgs(
-        @Doc("The GregTech machine, fluid hatch, or tank position.") BlockPos pos,
+        @Doc("The GregTech machine, fluid hatch, tank, or multiblock controller position.") BlockPos pos,
         @Doc("Empty fluid container item in your inventory (e.g. Empty Cell, minecraft:bucket, Universal Fluid Cell).") StackRef item,
         @Doc("Maximum number of containers to fill.")
         @Omitted("drain until containers run out or tank is empty")
         @Positional Optional<Integer> count,
-        @Doc("Fluid slot on singleblock machines: output (default) or input.")
+        @Doc("Fluid slot: output (default) or input.")
         @Omitted("output") Optional<String> slot,
-        @Doc("Optional tank index for multi-tank hatches.")
-        @Omitted("pick the first non-empty tank") Optional<Integer> tank) {}
+        @Doc("Optional tank index for multi-input fluid hatches (0-based).")
+        @Omitted("pick the first non-empty tank") Optional<Integer> tank,
+        @Doc("Explicit 1-based hatch index when routing from a multiblock controller.")
+        @Omitted("pick the first non-empty matching hatch") Optional<Integer> hatch,
+        @Doc("Optional fluid id substring filter when routing from a multiblock controller.")
+        @Omitted("match any fluid") Optional<String> fluid) {}
 
     public record FluidTransferResult(
         String fluid,
@@ -617,29 +834,67 @@ public final class GregTechApi {
         int tankAmountMb,
         int tankCapacityMb) {}
 
-    @Fn("Walk up to a GregTech machine, fluid hatch, or tank, open it, empty filled fluid containers (e.g. Oxygen Cell, water bucket, Universal Fluid Cell) from your inventory into its input fluid tank, return empty containers to your inventory, and close it.")
-    @Example("local r = gregtech.fill_fluid(cr, \"gregtech:gt.metaitem.01:30013\", 1)")
+    @Fn("Walk up to a GregTech machine, fluid hatch, or tank (auto-routing from a multiblock controller to a matching input hatch, including multi-input and steam hatches), empty filled fluid containers into its input tank, and return empty containers.")
+    @Example("local r = gregtech.fill_fluid({x = -210, y = 59, z = 167}, \"minecraft:water_bucket\", 1)")
+    @SeeAlso({"gregtech.drain_fluid", "gregtech.multiblock"})
     public static Pending<FluidTransferResult> fillFluid(ServerCall call, FillFluidArgs args) {
         int limit = args.count().orElse(Integer.MAX_VALUE);
         if (limit < 1) {
             throw new ApiError(ErrorKind.BAD_ARGUMENT, "count must be at least 1; got " + limit, null);
         }
         BlockPos pos = args.pos();
-        requireMachine(call.her().getServerForPlayer(), pos);
-        Stacks.Which which = args.item().in(call.her().inventory);
+        NumenPlayer herInit = call.her();
+        IGregTechTileEntity gtTe = requireMachine(herInit.getServerForPlayer(), pos);
+        IMetaTileEntity mte = gtTe.getMetaTileEntity();
+        Stacks.Which which = args.item().in(herInit.inventory);
         Integer tankIdx = args.tank().orElse(null);
-        AtomicReference<FluidTransferResult> resRef = new AtomicReference<>();
+        Integer explicitHatch = args.hatch().orElse(null);
 
+        BlockPos targetPos = pos;
+        String stationLabel = "GregTech machine";
+        if (mte instanceof MTEMultiBlockBase multi) {
+            if (!multi.mMachine) {
+                throw new ApiError(ErrorKind.FAILED, "multiblock at " + fmtPos(pos) + " is not formed yet", null);
+            }
+            int sampleSlot = findMatchingSlot(herInit.inventory.mainInventory, which);
+            if (sampleSlot < 0) {
+                throw new ApiError(ErrorKind.NO_MATERIAL, "you do not carry matching " + McRegistries.itemId(which.item()), null);
+            }
+            ItemStack sampleOne = herInit.inventory.mainInventory[sampleSlot].copy();
+            sampleOne.stackSize = 1;
+            FluidStack sampleFluid = fluidInside(sampleOne);
+            if (sampleFluid == null || sampleFluid.getFluid() == null || sampleFluid.amount <= 0) {
+                throw new ApiError(ErrorKind.BAD_ARGUMENT,
+                    McRegistries.itemKeyAlwaysMeta(sampleOne) + " is not a filled fluid container", null);
+            }
+            ResolvedHatch<IMetaTileEntity> picked = GregTechMultiblocks.pickInputHatchForFluid(multi, sampleFluid, explicitHatch);
+            targetPos = picked.pos();
+            stationLabel = "input hatch #" + picked.index();
+        } else if (GregTechMultiblocks.isMeHatch(mte)) {
+            throw new ApiError(ErrorKind.FAILED, "ME fluid hatches cannot be filled manually", null);
+        }
+
+        final BlockPos fillTargetPos = targetPos;
+        AtomicReference<FluidTransferResult> resRef = new AtomicReference<>();
         Deed fillDeed = new Deed((menu, her) -> {
-            IGregTechTileEntity liveGt = requireMachine(her.getServerForPlayer(), pos);
-            IMetaTileEntity mte = liveGt.getMetaTileEntity();
+            IGregTechTileEntity liveGt = requireMachine(her.getServerForPlayer(), fillTargetPos);
+            IMetaTileEntity liveMte = liveGt.getMetaTileEntity();
             IFluidTank directTank = null;
-            if (mte instanceof MTEBasicMachine bm) {
+            if (liveMte instanceof MTEBasicMachine bm) {
                 directTank = bm.getFluidTank();
                 if (directTank == null || directTank.getCapacity() <= 0) {
                     throw new ApiError(ErrorKind.FAILED, "this GregTech machine has no fluid input tank", null);
                 }
-            } else if (mte instanceof MTEBasicTank bt && (tankIdx == null || tankIdx == 0)) {
+            } else if (liveMte instanceof MTEHatchMultiInput multiIn) {
+                if (tankIdx != null) {
+                    if (tankIdx < 0 || tankIdx >= multiIn.getMaxType()) {
+                        throw new ApiError(ErrorKind.BAD_ARGUMENT,
+                            "tank " + tankIdx + " is out of range (0-" + (multiIn.getMaxType() - 1) + ")", null);
+                    }
+                    directTank = multiIn.getFluidTanks()[tankIdx];
+                }
+                // tankIdx 为空时 directTank 保持 null，走 liveGt.fill 多槽自动路由
+            } else if (liveMte instanceof MTEBasicTank bt && (tankIdx == null || tankIdx == 0)) {
                 if (!bt.canTankBeFilled()) {
                     throw new ApiError(ErrorKind.FAILED, "this GregTech tank does not accept fluid input", null);
                 }
@@ -667,9 +922,9 @@ public final class GregTechApi {
                     if (available == null || available.getFluid() == null || available.amount <= 0) {
                         break;
                     }
-                    if (mte instanceof MTEBasicMachine bm && !bm.isFluidInputAllowed(available)) {
+                    if (!fluidAllowed(liveMte, available)) {
                         throw new ApiError(ErrorKind.FAILED,
-                            "machine does not accept fluid " + McRegistries.fluidId(available.getFluid()), null);
+                            "machine/hatch does not accept fluid " + McRegistries.fluidId(available.getFluid()), null);
                     }
                     int accepted = directTank != null
                         ? directTank.fill(available, false)
@@ -700,14 +955,13 @@ public final class GregTechApi {
                         }
                         break;
                     }
-                    if (mte instanceof MTEBasicMachine bm && !bm.isFluidInputAllowed(content)) {
+                    if (!fluidAllowed(liveMte, content)) {
                         throw new ApiError(ErrorKind.FAILED,
-                            "machine does not accept fluid " + McRegistries.fluidId(content.getFluid()), null);
+                            "machine/hatch does not accept fluid " + McRegistries.fluidId(content.getFluid()), null);
                     }
                     int accepted = directTank != null
                         ? directTank.fill(content, false)
                         : liveGt.fill(ForgeDirection.UNKNOWN, content, false);
-                    // 定容单元仅在剩余空间装得下整格时消费，防止白白损失流体
                     if (accepted < content.amount) {
                         break;
                     }
@@ -735,14 +989,21 @@ public final class GregTechApi {
                 FluidTankInfo[] infos = liveGt.getTankInfo(ForgeDirection.UNKNOWN);
                 if (infos != null && infos.length > 0) {
                     int idx = tankIdx != null && tankIdx >= 0 && tankIdx < infos.length ? tankIdx : 0;
+                    for (int i = 0; i < infos.length; i++) {
+                        if (infos[i] != null && infos[i].fluid != null
+                            && McRegistries.fluidId(infos[i].fluid.getFluid()).equals(movedFluidId)) {
+                            idx = i;
+                            break;
+                        }
+                    }
                     if (infos[idx] != null) {
                         finalAmount = infos[idx].fluid != null ? infos[idx].fluid.amount : 0;
                         finalCap = infos[idx].capacity;
                     }
                 }
             }
-            if (mte != null) {
-                mte.markDirty();
+            if (liveMte != null) {
+                liveMte.markDirty();
             }
             liveGt.markDirty();
             menu.detectAndSendChanges();
@@ -752,12 +1013,13 @@ public final class GregTechApi {
             resRef.set(res);
             return "filled " + totalMoved + " mB of " + movedFluidId + " using " + usedContainers + " container(s)";
         });
-        return Stations.at(call, pos, null, "GregTech machine", List.of(fillDeed), resRef::get);
+        return openGtStation(call, targetPos, stationLabel, List.of(fillDeed), resRef::get);
     }
 
-    @Fn("Walk up to a GregTech machine, fluid hatch, or tank, open it, drain fluid into empty containers (e.g. Empty Cell, bucket, Universal Fluid Cell) from your inventory, and close it.")
-    @Example("local r = gregtech.drain_fluid(cr, \"IC2:itemCellEmpty\", 1)")
-    @Example("gregtech.drain_fluid(cr, \"minecraft:bucket\", 1, {slot = \"input\"})")
+    @Fn("Walk up to a GregTech machine, fluid hatch, or tank (auto-routing from a multiblock controller), drain fluid into empty containers from your inventory, and close it.")
+    @Example("local r = gregtech.drain_fluid({x = -210, y = 59, z = 167}, \"minecraft:bucket\", 1)")
+    @Example("gregtech.drain_fluid({x = -210, y = 59, z = 167}, \"minecraft:bucket\", 1, {slot = \"input\"})")
+    @SeeAlso({"gregtech.fill_fluid", "gregtech.multiblock"})
     public static Pending<FluidTransferResult> drainFluid(ServerCall call, DrainFluidArgs args) {
         int limit = args.count().orElse(Integer.MAX_VALUE);
         if (limit < 1) {
@@ -768,21 +1030,60 @@ public final class GregTechApi {
             throw new ApiError(ErrorKind.BAD_ARGUMENT, "invalid slot \"" + slotMode + "\": expected output or input", null);
         }
         BlockPos pos = args.pos();
-        requireMachine(call.her().getServerForPlayer(), pos);
+        IGregTechTileEntity gtTe = requireMachine(call.her().getServerForPlayer(), pos);
+        IMetaTileEntity mte = gtTe.getMetaTileEntity();
         Stacks.Which which = args.item().in(call.her().inventory);
         Integer tankIdx = args.tank().orElse(null);
-        AtomicReference<FluidTransferResult> resRef = new AtomicReference<>();
+        Integer explicitHatch = args.hatch().orElse(null);
+        String fluidFilter = args.fluid().map(String::trim).filter(s -> !s.isEmpty()).orElse(null);
 
+        BlockPos targetPos = pos;
+        String stationLabel = "GregTech machine";
+        if (mte instanceof MTEMultiBlockBase multi) {
+            if (!multi.mMachine) {
+                throw new ApiError(ErrorKind.FAILED, "multiblock at " + fmtPos(pos) + " is not formed yet", null);
+            }
+            ResolvedHatch<IMetaTileEntity> picked = GregTechMultiblocks.pickHatchForDrain(multi, slotMode, explicitHatch, fluidFilter);
+            targetPos = picked.pos();
+            stationLabel = slotMode + " hatch #" + picked.index();
+        } else if (GregTechMultiblocks.isMeHatch(mte)) {
+            throw new ApiError(ErrorKind.FAILED, "ME fluid hatches cannot be drained manually", null);
+        }
+
+        final BlockPos drainTargetPos = targetPos;
+        AtomicReference<FluidTransferResult> resRef = new AtomicReference<>();
         Deed drainDeed = new Deed((menu, her) -> {
-            IGregTechTileEntity liveGt = requireMachine(her.getServerForPlayer(), pos);
-            IMetaTileEntity mte = liveGt.getMetaTileEntity();
+            IGregTechTileEntity liveGt = requireMachine(her.getServerForPlayer(), drainTargetPos);
+            IMetaTileEntity liveMte = liveGt.getMetaTileEntity();
             IFluidTank directTank = null;
-            if (mte instanceof MTEBasicMachine bm) {
+            if (liveMte instanceof MTEBasicMachine bm) {
                 directTank = "input".equals(slotMode) ? bm.getFluidTank() : bm.getFluidOutputTank();
                 if (directTank == null || directTank.getCapacity() <= 0) {
                     throw new ApiError(ErrorKind.FAILED, "this GregTech machine has no fluid " + slotMode + " tank", null);
                 }
-            } else if (mte instanceof MTEBasicTank bt && (tankIdx == null || tankIdx == 0)) {
+            } else if (liveMte instanceof MTEHatchMultiInput multiIn) {
+                if (tankIdx != null) {
+                    if (tankIdx < 0 || tankIdx >= multiIn.getMaxType()) {
+                        throw new ApiError(ErrorKind.BAD_ARGUMENT,
+                            "tank " + tankIdx + " is out of range (0-" + (multiIn.getMaxType() - 1) + ")", null);
+                    }
+                    directTank = multiIn.getFluidTanks()[tankIdx];
+                } else {
+                    for (int i = 0; i < multiIn.getMaxType(); i++) {
+                        FluidStack fs = multiIn.getFluid(i);
+                        if (fs != null && fs.getFluid() != null && fs.amount > 0) {
+                            if (fluidFilter == null || McRegistries.fluidId(fs.getFluid()).toLowerCase(Locale.ROOT)
+                                .contains(fluidFilter.toLowerCase(Locale.ROOT))) {
+                                directTank = multiIn.getFluidTanks()[i];
+                                break;
+                            }
+                        }
+                    }
+                    if (directTank == null) {
+                        throw new ApiError(ErrorKind.FAILED, "no matching non-empty slot in multi-input hatch", null);
+                    }
+                }
+            } else if (liveMte instanceof MTEBasicTank bt && (tankIdx == null || tankIdx == 0)) {
                 if (!bt.canTankBeEmptied()) {
                     throw new ApiError(ErrorKind.FAILED, "this GregTech tank cannot be emptied", null);
                 }
@@ -866,8 +1167,8 @@ public final class GregTechApi {
                     }
                 }
             }
-            if (mte != null) {
-                mte.markDirty();
+            if (liveMte != null) {
+                liveMte.markDirty();
             }
             liveGt.markDirty();
             menu.detectAndSendChanges();
@@ -877,7 +1178,27 @@ public final class GregTechApi {
             resRef.set(res);
             return "drained " + totalMoved + " mB of " + movedFluidId + " into " + usedContainers + " container(s)";
         });
-        return Stations.at(call, pos, null, "GregTech machine", List.of(drainDeed), resRef::get);
+        return openGtStation(call, targetPos, stationLabel, List.of(drainDeed), resRef::get);
+    }
+
+    private static FluidStack fluidInside(ItemStack one) {
+        if (one.getItem() instanceof IFluidContainerItem container) {
+            return container.drain(one, Integer.MAX_VALUE, false);
+        }
+        return GTUtility.getFluidForFilledItem(one, true);
+    }
+
+    private static boolean fluidAllowed(IMetaTileEntity mte, FluidStack fs) {
+        if (mte instanceof MTEBasicMachine bm) {
+            return bm.isFluidInputAllowed(fs);
+        }
+        if (mte instanceof MTEHatchInput ih) {
+            return ih.isFluidInputAllowed(fs);
+        }
+        if (mte instanceof MTEHatchCustomFluidBase cf) {
+            return cf.isFluidInputAllowed(fs);
+        }
+        return true;
     }
 
     private static int findMatchingSlot(ItemStack[] inv, Stacks.Which which) {
@@ -907,7 +1228,7 @@ public final class GregTechApi {
     // ---- use_tool ----
 
     public record UseToolArgs(
-        @Doc("The GregTech machine or pipe position.") BlockPos pos,
+        @Doc("The GregTech machine, hatch, or pipe position.") BlockPos pos,
         @Doc("Tool role (wrench, screwdriver, wire_cutter, soft_mallet, hard_hammer, crowbar, soldering_iron) or an explicit item id.") String tool,
         @Doc("Target logical side on the GT 3x3 grid: down, up, north, south, west, or east.")
         @Omitted("use the clicked face") Optional<String> side,
@@ -932,9 +1253,9 @@ public final class GregTechApi {
         Map<String, String> covers) {}
 
     @Fn("Walk up to a GregTech machine or pipe, equip a matching GT tool from your inventory, right-click the exact GT 3x3 grid point for the requested logical side, and return the updated machine/pipe state.")
-    @Example("gregtech.use_tool(macerator, \"wrench\", {side = \"east\"})")
-    @Example("gregtech.use_tool(macerator, \"screwdriver\")")
-    @Example("gregtech.use_tool(cable, \"wire_cutter\", {side = \"west\"})")
+    @Example("gregtech.use_tool({x = -210, y = 59, z = 167}, \"wrench\", {side = \"east\"})")
+    @Example("gregtech.use_tool({x = -210, y = 59, z = 167}, \"screwdriver\")")
+    @Example("gregtech.use_tool({x = -210, y = 59, z = 167}, \"wire_cutter\", {side = \"west\"})")
     public static Pending<ToolActionResult> useTool(ServerCall call, UseToolArgs args) {
         NumenPlayer her = call.her();
         String rawTool = args.tool().trim();
@@ -1016,8 +1337,8 @@ public final class GregTechApi {
     public record AutoOutputState(boolean itemAutoOutput, boolean fluidAutoOutput) {}
 
     @Fn("Walk up to a GregTech singleblock machine, open it, toggle item and/or fluid auto-output, and close it.")
-    @Example("gregtech.set_auto_output(macerator, {item = true})")
-    @Example("gregtech.set_auto_output(cr, {item = true, fluid = true})")
+    @Example("gregtech.set_auto_output({x = -210, y = 59, z = 167}, {item = true})")
+    @Example("gregtech.set_auto_output({x = -210, y = 59, z = 167}, {item = true, fluid = true})")
     public static Pending<AutoOutputState> setAutoOutput(ServerCall call, SetAutoOutputArgs args) {
         if (args.item().isEmpty() && args.fluid().isEmpty()) {
             throw new ApiError(ErrorKind.BAD_ARGUMENT, "pass at least one of item or fluid", null);
@@ -1042,7 +1363,7 @@ public final class GregTechApi {
             stateRef.set(state);
             return "set auto-output (item=" + state.itemAutoOutput() + ", fluid=" + state.fluidAutoOutput() + ")";
         });
-        return Stations.at(call, pos, null, "GregTech machine", List.of(toggle), stateRef::get);
+        return openGtStation(call, pos, "GregTech machine", List.of(toggle), stateRef::get);
     }
 
     // ---- scan_ores ----
@@ -1160,16 +1481,20 @@ public final class GregTechApi {
     // ---- scan_machines ----
 
     public record ScanMachinesArgs(
-        @Doc("Optional case-insensitive machine name filter, e.g. macerator or furnace.")
+        @Doc("Optional case-insensitive machine name filter, e.g. macerator or blast furnace.")
         @Omitted("return all GregTech machines")
         @Positional Optional<String> name,
         @Doc("Spherical search radius in blocks (1-" + MAX_MACHINE_RADIUS + ").")
         @Omitted("search " + DEFAULT_MACHINE_RADIUS + " blocks around you")
-        Optional<Integer> radius) {}
+        Optional<Integer> radius,
+        @Doc("Kind filter: all (default), multiblock, singleblock, hatch, or pipe.")
+        @Omitted("all") Optional<String> kind) {}
 
     public record MachineBrief(
         String name,
         int metaId,
+        String kind,
+        Optional<String> ioMode,
         BlockPos pos,
         double distance,
         Optional<String> tier,
@@ -1177,15 +1502,16 @@ public final class GregTechApi {
         boolean allowedToWork,
         Optional<String> problem) {}
 
-    @Fn("Find nearby GregTech machines in loaded chunks, sorted nearest first, with status and problem flags.")
-    @Example("for _, m in ipairs(gregtech.scan_machines()) do print(m.name, m.pos.x, m.pos.y, m.pos.z, m.problem) end")
-    @Example("gregtech.scan_machines(\"macerator\", {radius = 24})")
-    @SuppressWarnings("unchecked")
+    @Fn("Find nearby GregTech machines in loaded chunks, sorted nearest first, with kind, io_mode, status, and problem flags.")
+    @Example("for _, m in ipairs(gregtech.scan_machines()) do print(m.name, m.kind, m.pos.x, m.pos.y, m.pos.z, m.problem) end")
+    @Example("gregtech.scan_machines({radius = 24, kind = \"multiblock\"})")
+    @SeeAlso({"gregtech.multiblock", "gregtech.machine"})
     public static List<MachineBrief> scanMachines(ServerCall call, ScanMachinesArgs args) {
         NumenPlayer her = call.her();
         WorldServer world = her.getServerForPlayer();
         int radius = Math.clamp(args.radius().orElse(DEFAULT_MACHINE_RADIUS), 1, MAX_MACHINE_RADIUS);
         String filter = args.name().map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty()).orElse(null);
+        String kindFilter = GregTechMultiblocks.parseScanKind(args.kind());
         double rSq = radius * (double) radius;
 
         int minChunkX = ((int) Math.floor(her.posX) - radius) >> 4;
@@ -1212,6 +1538,10 @@ public final class GregTechApi {
                         continue;
                     }
                     IMetaTileEntity mte = gtTe.getMetaTileEntity();
+                    String kind = GregTechMultiblocks.machineKind(mte);
+                    if (!"all".equals(kindFilter) && !kindFilter.equals(kind)) {
+                        continue;
+                    }
                     String machineName = GregTechDescribers.stripFormatting(mte != null ? mte.getLocalName() : gtTe.getInventoryName());
                     if (filter != null && !machineName.toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
@@ -1220,6 +1550,8 @@ public final class GregTechApi {
                     out.add(new MachineBrief(
                         machineName,
                         gtTe.getMetaTileID(),
+                        kind,
+                        Optional.ofNullable(GregTechMultiblocks.ioMode(mte)),
                         new BlockPos(gtTe.getXCoord(), gtTe.getYCoord(), gtTe.getZCoord()),
                         Math.round(Math.sqrt(dSq) * 10.0) / 10.0,
                         Optional.ofNullable(GregTechDescribers.tierName(mte)),
@@ -1242,6 +1574,11 @@ public final class GregTechApi {
             if (!issues.isEmpty()) {
                 return "maintenance:" + String.join(",", issues);
             }
+        } else if (mte instanceof MTEBrickedBlastFurnace bbf && !bbf.mMachine) {
+            return "unformed";
+        }
+        if (GregTechMultiblocks.isMufflerObstructed(gtTe, mte)) {
+            return "muffler_obstructed";
         }
         if (mte instanceof MTEBasicMachineBronze bronze && bronze.needsSteamVenting()) {
             return "needs_venting";
@@ -1256,24 +1593,73 @@ public final class GregTechApi {
     // ---- set_circuit ----
 
     public record SetCircuitArgs(
-        @Doc("The GregTech machine position.") BlockPos pos,
-        @Doc("Programmed circuit number: 1-24 to select, or 0 to clear.") int number) {}
+        @Doc("The GregTech machine, input bus, or multiblock controller position.") BlockPos pos,
+        @Doc("Programmed circuit number: 1-24 to select, or 0 to clear.") int number,
+        @Doc("Explicit 1-based input bus index when routing from a multiblock controller with multiple input buses.")
+        @Omitted("auto-pick the single input bus") Optional<Integer> bus) {}
 
-    @Fn("Walk up to a GregTech machine that supports virtual programmed circuits, open it, set its circuit (1-24, or 0 to clear), and close it.")
+    @Fn("Walk up to a GregTech machine or input bus (auto-routing from a multiblock controller when unambiguous), set its virtual programmed circuit (1-24, or 0 to clear), and close it.")
     @Example("gregtech.set_circuit({x = -210, y = 59, z = 167}, 1)")
+    @Example("gregtech.set_circuit({x = -210, y = 59, z = 167}, 11, {bus = 2})")
+    @SeeAlso({"gregtech.multiblock", "gregtech.put"})
     public static Pending<Integer> setCircuit(ServerCall call, SetCircuitArgs args) {
         int num = args.number();
         if (num < 0 || num > 24) {
             throw new ApiError(ErrorKind.BAD_ARGUMENT, "circuit number must be between 0 and 24; got " + num, null);
         }
         BlockPos pos = args.pos();
-        IGregTechTileEntity gtTe = requireMachine(call.her().getServerForPlayer(), pos);
+        WorldServer world = call.her().getServerForPlayer();
+        IGregTechTileEntity gtTe = requireMachine(world, pos);
         IMetaTileEntity mte = gtTe.getMetaTileEntity();
-        if (!(mte instanceof IConfigurationCircuitSupport ccs) || !ccs.allowSelectCircuit()) {
-            throw new ApiError(ErrorKind.FAILED, "this GregTech machine does not support virtual programmed circuit selection", null);
+
+        BlockPos targetPos = pos;
+        String stationLabel = "GregTech machine";
+        if (!(mte instanceof IConfigurationCircuitSupport ccs && ccs.allowSelectCircuit())) {
+            if (mte instanceof MTEMultiBlockBase multi) {
+                if (!multi.mMachine) {
+                    throw new ApiError(ErrorKind.FAILED, "multiblock at " + fmtPos(pos) + " is not formed yet", null);
+                }
+                List<ResolvedHatch<IMetaTileEntity>> allBuses = GregTechMultiblocks.inputBuses(multi);
+                if (allBuses.isEmpty()) {
+                    throw new ApiError(ErrorKind.FAILED, "this multiblock has no input buses attached", null);
+                }
+                Integer explicitBus = args.bus().orElse(null);
+                ResolvedHatch<IMetaTileEntity> picked;
+                if (explicitBus != null) {
+                    int idx = GregTechMultiblocks.normalizeBusIndex(Optional.of(explicitBus), allBuses.size(), "input bus");
+                    picked = allBuses.get(idx - 1);
+                } else {
+                    List<ResolvedHatch<IMetaTileEntity>> configurable = allBuses.stream()
+                        .filter(h -> !GregTechMultiblocks.isMeHatch(h.hatch())
+                            && h.hatch() instanceof IConfigurationCircuitSupport hc && hc.allowSelectCircuit())
+                        .toList();
+                    if (configurable.isEmpty()) {
+                        throw new ApiError(ErrorKind.FAILED, "no input bus on this multiblock supports virtual programmed circuits", null);
+                    }
+                    if (configurable.size() > 1) {
+                        List<BusCandidate> desc = GregTechMultiblocks.buildInputBusCandidates(multi, null);
+                        throw new ApiError(ErrorKind.BAD_ARGUMENT,
+                            "multiple input buses support circuits; specify {bus = idx} or an explicit bus position. Available: "
+                                + GregTechMultiblocks.describeBuses(desc),
+                            null);
+                    }
+                    picked = configurable.get(0);
+                }
+                if (GregTechMultiblocks.isMeHatch(picked.hatch())
+                    || !(picked.hatch() instanceof IConfigurationCircuitSupport hc && hc.allowSelectCircuit())) {
+                    throw new ApiError(ErrorKind.FAILED,
+                        "input bus #" + picked.index() + " at " + fmtPos(picked.pos()) + " does not support virtual circuit selection", null);
+                }
+                targetPos = picked.pos();
+                stationLabel = "input bus #" + picked.index();
+            } else {
+                throw new ApiError(ErrorKind.FAILED, "this GregTech machine does not support virtual programmed circuit selection", null);
+            }
         }
+
+        BlockPos finalPos = targetPos;
         Deed select = new Deed((menu, her) -> {
-            IGregTechTileEntity liveGt = requireMachine(her.getServerForPlayer(), pos);
+            IGregTechTileEntity liveGt = requireMachine(her.getServerForPlayer(), finalPos);
             IMetaTileEntity liveMte = liveGt.getMetaTileEntity();
             if (!(liveMte instanceof IConfigurationCircuitSupport liveCcs) || !liveCcs.allowSelectCircuit()) {
                 throw new ApiError(ErrorKind.FAILED, "machine no longer supports virtual circuit selection", null);
@@ -1286,14 +1672,89 @@ public final class GregTechApi {
             menu.detectAndSendChanges();
             return num == 0 ? "cleared programmed circuit" : "set programmed circuit to " + num;
         });
-        return Stations.at(call, pos, null, "GregTech machine", List.of(select), () -> num);
+        return openGtStation(call, finalPos, stationLabel, List.of(select), () -> num);
+    }
+
+    /**
+     * 打开任意 GT 机器/仓室界面前自动避开会在 {@code BaseMetaTileEntity.onRightclick} 中拦截点击的物品。
+     */
+    private static <V> Pending<V> openGtStation(
+        ServerCall call, BlockPos pos, String stationLabel, List<? extends StationTaskRecord.Step> steps, Supplier<V> value) {
+        ensureSafeHandForGuiOpen(call.her());
+        return Stations.at(call, pos, null, stationLabel, steps, value);
+    }
+
+    static void ensureSafeHandForGuiOpen(NumenPlayer her) {
+        if (her == null || her.inventory == null || her.inventory.mainInventory == null) {
+            return;
+        }
+        ItemStack[] inv = her.inventory.mainInventory;
+        int cur = her.inventory.currentItem;
+        if (cur < 0 || cur >= inv.length) {
+            return;
+        }
+        boolean[] unsafe = new boolean[inv.length];
+        boolean[] empty = new boolean[inv.length];
+        for (int i = 0; i < inv.length; i++) {
+            ItemStack st = inv[i];
+            if (Stacks.isEmpty(st)) {
+                empty[i] = true;
+                unsafe[i] = false;
+            } else {
+                empty[i] = false;
+                unsafe[i] = isUnsafeGuiHandItem(st);
+            }
+        }
+        int picked = GregTechMultiblocks.chooseSafeGuiSlot(unsafe, empty, cur);
+        if (picked < 0) {
+            return;
+        }
+        if (picked < 9) {
+            her.inventory.currentItem = picked;
+        } else {
+            ItemStack tmp = inv[cur];
+            inv[cur] = inv[picked];
+            inv[picked] = tmp;
+        }
+        her.inventory.markDirty();
+        if (her.inventoryContainer != null) {
+            her.inventoryContainer.detectAndSendChanges();
+        }
+    }
+
+    private static boolean isUnsafeGuiHandItem(ItemStack stack) {
+        if (GTUtility.isStackInList(stack, GregTechAPI.sWrenchList)
+            || GTUtility.isStackInList(stack, GregTechAPI.sScrewdriverList)
+            || GTUtility.isStackInList(stack, GregTechAPI.sSoftMalletList)
+            || GTUtility.isStackInList(stack, GregTechAPI.sHardHammerList)
+            || GTUtility.isStackInList(stack, GregTechAPI.sJackhammerList)
+            || GTUtility.isStackInList(stack, GregTechAPI.sCrowbarList)
+            || GTUtility.isStackInList(stack, GregTechAPI.sWireCutterList)
+            || GTUtility.isStackInList(stack, GregTechAPI.sSolderingToolList)) {
+            return true;
+        }
+        if (ItemList.Upgrade_Lock.isStackEqual(stack, false, true)
+            || ItemList.Cell_Empty.isStackEqual(stack, false, true)) {
+            return true;
+        }
+        if (stack.getItem() == Items.water_bucket || stack.getItem() == Items.bucket) {
+            return true;
+        }
+        if (stack.getItem() instanceof IFluidContainerItem) {
+            return true;
+        }
+        return GTUtility.getFluidForFilledItem(stack, true) != null;
     }
 
     private static IGregTechTileEntity requireMachine(WorldServer world, BlockPos pos) {
         TileEntity te = world.getTileEntity(pos.x(), pos.y(), pos.z());
         if (!(te instanceof IGregTechTileEntity gtTe) || !gtTe.canAccessData()) {
-            throw new ApiError(ErrorKind.NOT_FOUND, "no accessible GregTech machine at " + pos.x() + "," + pos.y() + "," + pos.z(), null);
+            throw new ApiError(ErrorKind.NOT_FOUND, "no accessible GregTech machine at " + fmtPos(pos), null);
         }
         return gtTe;
+    }
+
+    private static String fmtPos(BlockPos p) {
+        return p.x() + "," + p.y() + "," + p.z();
     }
 }

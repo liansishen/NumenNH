@@ -25,6 +25,7 @@ public final class NumenGregTech {
             }
             numen.guide(GregTechGuide.TEXT);
             numen.taskRunner(GregTechToolTaskRecord.class, GregTechToolTask::new);
+            numen.taskRunner(GregTechMaintainTaskRecord.class, GregTechMaintainTask::new);
             numen.answer(Questions.ITEM_DURABILITY, "gt_tool", GregTechDescribers::readToolDurability);
             numen.answer(Questions.ITEM, "gt_item", GregTechDescribers.itemDescriber());
             numen.answer(Questions.BLOCK, "gt_block", GregTechDescribers.blockDescriber());
