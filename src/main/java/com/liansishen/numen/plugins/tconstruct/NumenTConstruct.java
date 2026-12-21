@@ -24,6 +24,7 @@ public final class NumenTConstruct {
                 numen.bundleContent(content);
             }
             numen.guide(TConstructGuide.TEXT);
+            numen.taskRunner(TConstructActionTaskRecord.class, TConstructActionTask::new);
             numen.answer(Questions.ITEM_DURABILITY, "tconstruct_tool", TConstructDescribers::readDurability);
             numen.answer(Questions.ITEM, "tconstruct_tool", TConstructDescribers.toolDescriber());
             numen.answer(Questions.BLOCK, "tconstruct_smeltery", TConstructDescribers.smelteryDescriber());

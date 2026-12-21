@@ -19,11 +19,14 @@ import com.liansishen.numen.api.sdk.Doc;
 
 import tconstruct.library.tools.ToolCore;
 import tconstruct.library.weaponry.IAmmo;
+import tconstruct.smeltery.logic.CastingBasinLogic;
 import tconstruct.smeltery.logic.CastingBlockLogic;
+import tconstruct.smeltery.logic.FaucetLogic;
+import tconstruct.smeltery.logic.LavaTankLogic;
 import tconstruct.smeltery.logic.SmelteryLogic;
 
 /**
- * 匠魂物品真实耐久、工具摘要及冶炼炉/铸造台方块状态回答者。
+ * 匠魂物品真实耐久、工具摘要及冶炼炉/铸造台/铸造盆/浇筑口/焦黑储罐方块状态回答者。
  */
 final class TConstructDescribers {
 
@@ -128,19 +131,34 @@ final class TConstructDescribers {
         @Doc("Fuel capacity of the active lava tank (mB).") Optional<Integer> smelteryFuelCapacityMb,
         @Doc("Total molten liquid currently held (mB).") Optional<Integer> smelteryLiquidMb,
         @Doc("Total molten liquid capacity (mB).") Optional<Integer> smelteryLiquidCapacityMb,
+        @Doc("Bottom/selected fluid id ready to drain.") Optional<String> smelterySelectedFluid,
         @Doc("Molten fluids currently in the smeltery (name:mB).") Optional<List<String>> smelteryMolten,
+        @Doc("Casting block type: table or basin.") Optional<String> castingType,
+        @Doc("Cast or input item currently in slot 0.") Optional<String> castingCast,
+        @Doc("Finished output item currently in slot 1.") Optional<String> castingOutput,
         @Doc("Fluid currently inside a casting table or basin (name:mB/capacity).") Optional<String> castingFluid,
         @Doc("Current casting cooling progress ticks.") Optional<Integer> castingDelay,
-        @Doc("Total casting cooling ticks required.") Optional<Integer> castingMaxDelay) {}
+        @Doc("Total casting cooling ticks required.") Optional<Integer> castingMaxDelay,
+        @Doc("Whether a faucet is actively pouring.") Optional<Boolean> faucetActive,
+        @Doc("Faucet facing direction.") Optional<String> faucetFacing,
+        @Doc("Fluid currently pouring through the faucet.") Optional<String> faucetFluid,
+        @Doc("Fluid id inside a seared lava tank.") Optional<String> tankFluid,
+        @Doc("Fluid amount inside a seared lava tank (mB).") Optional<Integer> tankAmountMb,
+        @Doc("Capacity of a seared lava tank (mB).") Optional<Integer> tankCapacityMb) {}
 
     private static SmelterySummary describeBlock(NumenPlayer her, BlockPos pos) {
         TileEntity te = her.getServerForPlayer().getTileEntity(pos.x(), pos.y(), pos.z());
         if (te instanceof SmelteryLogic s) {
             List<String> fluids = new ArrayList<>();
+            String selected = null;
             if (s.moltenMetal != null) {
                 for (FluidStack fs : s.moltenMetal) {
                     if (fs != null && fs.getFluid() != null && fs.amount > 0) {
-                        fluids.add(McRegistries.fluidId(fs.getFluid()) + ":" + fs.amount);
+                        String fid = McRegistries.fluidId(fs.getFluid());
+                        if (selected == null) {
+                            selected = fid;
+                        }
+                        fluids.add(fid + ":" + fs.amount);
                     }
                 }
             }
@@ -152,33 +170,59 @@ final class TConstructDescribers {
                 Optional.of(s.fuelCapacity),
                 Optional.of(s.currentLiquid),
                 Optional.of(s.maxLiquid),
+                Optional.ofNullable(selected),
                 fluids.isEmpty() ? Optional.empty() : Optional.of(fluids),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty());
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty());
         }
         if (te instanceof CastingBlockLogic c) {
+            String type = c instanceof CastingBasinLogic ? "basin" : "table";
+            ItemStack cast = c.getStackInSlot(0);
+            ItemStack out = c.getStackInSlot(1);
             FluidStack fs = c.getFluid();
             Optional<String> fluidText = fs != null && fs.getFluid() != null && fs.amount > 0
                 ? Optional.of(McRegistries.fluidId(fs.getFluid()) + ":" + fs.amount + "/" + c.getCapacity())
                 : Optional.empty();
             int maxDelay = c.getMaxCastingDelay();
             int delay = c.getCastingDelay();
-            if (fluidText.isEmpty() && maxDelay <= 0) {
-                return null;
-            }
             return new SmelterySummary(
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(type),
+                !Stacks.isEmpty(cast) ? Optional.of(McRegistries.itemKeyAlwaysMeta(cast)) : Optional.empty(),
+                !Stacks.isEmpty(out) ? Optional.of(McRegistries.itemKeyAlwaysMeta(out)) : Optional.empty(),
                 fluidText,
                 maxDelay > 0 ? Optional.of(delay) : Optional.empty(),
-                maxDelay > 0 ? Optional.of(maxDelay) : Optional.empty());
+                maxDelay > 0 ? Optional.of(maxDelay) : Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty());
+        }
+        if (te instanceof FaucetLogic f) {
+            FluidStack fs = f.liquid;
+            Optional<String> pouring = fs != null && fs.getFluid() != null && fs.amount > 0
+                ? Optional.of(McRegistries.fluidId(fs.getFluid()))
+                : Optional.empty();
+            return new SmelterySummary(
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(f.getActive()),
+                Optional.of(TConstructLookups.facingName(f.getRenderDirection())),
+                pouring,
+                Optional.empty(), Optional.empty(), Optional.empty());
+        }
+        if (te instanceof LavaTankLogic t && t.tank != null) {
+            FluidStack fs = t.tank.getFluid();
+            boolean has = fs != null && fs.getFluid() != null && fs.amount > 0;
+            return new SmelterySummary(
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(),
+                has ? Optional.of(McRegistries.fluidId(fs.getFluid())) : Optional.empty(),
+                Optional.of(has ? fs.amount : 0),
+                Optional.of(t.tank.getCapacity()));
         }
         return null;
     }

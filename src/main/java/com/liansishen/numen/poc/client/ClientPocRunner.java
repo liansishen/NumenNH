@@ -58,6 +58,7 @@ public final class ClientPocRunner {
         VERIFY_NEI,
         VERIFY_CROPSNH,
         VERIFY_FORESTRY,
+        VERIFY_TCONSTRUCT,
         LEAVING_WORLD,
         SHUTDOWN_WAIT,
         STAY_IN_WORLD,
@@ -217,6 +218,7 @@ public final class ClientPocRunner {
                 case VERIFY_NEI -> stepVerifyNei();
                 case VERIFY_CROPSNH -> stepVerifyCropsNH(mc);
                 case VERIFY_FORESTRY -> stepVerifyForestry(mc);
+                case VERIFY_TCONSTRUCT -> stepVerifyTConstruct(mc);
                 case LEAVING_WORLD -> stepLeavingWorld(mc);
                 case SHUTDOWN_WAIT -> stepShutdownWait(mc);
                 case STAY_IN_WORLD -> stepStayInWorld(mc);
@@ -404,6 +406,11 @@ public final class ClientPocRunner {
             ForestryCheckBridge.reset();
             return State.VERIFY_FORESTRY;
         }
+        if ((current == State.VERIFY_NEI || current == State.VERIFY_CROPSNH || current == State.VERIFY_FORESTRY)
+            && Loader.isModLoaded("TConstruct")) {
+            TConstructCheckBridge.reset();
+            return State.VERIFY_TCONSTRUCT;
+        }
         return State.LEAVING_WORLD;
     }
 
@@ -438,6 +445,18 @@ public final class ClientPocRunner {
             mc.displayGuiScreen(null);
         }
         if (ForestryCheckBridge.step()) {
+            transition(nextCheckAfter(State.VERIFY_FORESTRY));
+        }
+    }
+
+    private void stepVerifyTConstruct(Minecraft mc) {
+        if (mc.gameSettings != null) {
+            mc.gameSettings.pauseOnLostFocus = false;
+        }
+        if (mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame()) {
+            mc.displayGuiScreen(null);
+        }
+        if (TConstructCheckBridge.step()) {
             transition(State.LEAVING_WORLD);
         }
     }
@@ -472,6 +491,17 @@ public final class ClientPocRunner {
 
         static boolean step() {
             return com.liansishen.numen.plugins.forestry.ForestrySelfCheck.step();
+        }
+    }
+
+    private static final class TConstructCheckBridge {
+
+        static void reset() {
+            com.liansishen.numen.plugins.tconstruct.TConstructSelfCheck.reset();
+        }
+
+        static boolean step() {
+            return com.liansishen.numen.plugins.tconstruct.TConstructSelfCheck.step();
         }
     }
 

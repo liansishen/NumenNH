@@ -26,7 +26,7 @@
 | `minecraft` | 原版（内置核心插件） | 双端 | 已适配 | 21 组 Lua 工具 API、16 类长时任务执行器、4 条生存本能链、1.7.10 寻路与调试渲染、内置 Lua 模块/人设与 12 项中文 1.7.10 技能 |
 | `nei` | `NotEnoughItems` | 客户端（按需启用） | 已适配 | `nei.recipes`、`nei.uses`、`nei.info`、`nei.search` 四个查询函数 |
 | `gregtech` | `gregtech` | 双端（按需启用） | 已适配 | GT 机器/多方块/蒸汽/矿石状态与扫描、ModularUI 1/2 容器槽位兼容、GT 工具耐久/电量/流体、一键取产物与虚拟编程电路 |
-| `tconstruct` | `TConstruct` | 双端（按需启用） | 已适配 | 匠魂工具真实耐久（`InfiTool`）/损毁/无耐久/强化详情与冶炼炉/铸造状态 |
+| `tconstruct` | `TConstruct` | 双端（按需启用） | 已适配 | 匠魂工具真实耐久（`InfiTool`）/强化详情、冶炼炉感知与燃料灌装、多流体切换、投料熔炼、铸造台/盆放模、浇筑与保模取件、配方与合金查询 |
 | `cropsnh` | `cropsnh` | 双端（按需启用） | 已适配 | CropsNH 作物架与种袋严格脱敏感知、植物透镜扫描、单步图鉴、铺架/种植/收获/除草/拔除/施肥除草剂治病 |
 | `forestry` | `Forestry` | 双端（按需启用） | 已适配 | Forestry 蜂房/蜂箱/大型蜂巢感知、未分析蜜蜂严格脱敏、便携分析仪真耗材鉴定、单步蜂种图鉴、放蜂/放框架/收产物 |
 
@@ -65,8 +65,8 @@
 
 - 通过 `Gate#open("TConstruct", "tconstruct", ...)` 注册，未安装匠魂时零类加载跳过。
 - **真实耐久读取**：通过可扩展 `Questions.ITEM_DURABILITY` 协议读取 `InfiTool` 中的 `Damage` / `TotalDurability` / `Broken`，在 `minecraft.items()` 与 `<inventory>` 中直接显示真实耐久数值与损毁状态（不再显示原版归一化的 `/ 100`）。
-- **物品与方块描述**：工具附加 `tinker_*` 摘要字段（强化 X 无耐久、采掘等级、挖掘速度、剩余强化槽、弹药与 Flux RF 电量）；冶炼炉控制器与铸造台/盆暴露 `smeltery_*` / `casting_*` 状态。
-- **提供接口**：`tconstruct.inspect_tool`（返回真实耐久、部件材质、强化词条与完整属性）。
+- **物品与方块描述**：工具附加 `tinker_*` 摘要字段（强化 X 无耐久、采掘等级、挖掘速度、剩余强化槽、弹药与 Flux RF 电量）；冶炼炉控制器、铸造台/盆、浇筑口与焦黑储罐暴露 `smeltery_*` / `casting_*` / `faucet_*` / `tank_*` 状态。
+- **提供接口**：`tconstruct.inspect_tool`、`tconstruct.scan_smelteries`、`tconstruct.inspect_smeltery`、`tconstruct.inspect_casting`、`tconstruct.casting_recipes`、`tconstruct.melting_info`、`tconstruct.alloys`、`tconstruct.fill_fuel`、`tconstruct.smelt`、`tconstruct.take_smeltery_items`、`tconstruct.select_fluid`、`tconstruct.put_cast`、`tconstruct.pour`、`tconstruct.take_casting`。
 
 ### `cropsnh`（CropsNH 联动插件）
 
@@ -101,7 +101,7 @@
 | `game-progression` | `minecraft` | 始终启用 | GTNH 2.9.x 真实科技树进度（石器/燧石 → 蒸汽 → LV → MV/HV 及多方块） | `skills/minecraft/game-progression/` |
 | `building-design` | `minecraft` | 始终启用 | 1.7.10 建筑选址、分区、屋顶与防刷怪照明（附 `industrial_factory`、`chinese_classical`、`medieval_cottage`、`decoration_1710` 4 份参考） | `skills/minecraft/building-design/` |
 | `gt5u-automation` | `gregtech` | 安装 GT5u | GT5u 机器状态/槽位/流体/虚拟电路、九宫格真工具交互、矿脉/机器扫描与防爆安全 | `skills/gregtech/gt5u-automation/` |
-| `tconstruct-guide` | `tconstruct` | 安装匠魂 | `InfiTool` 真实耐久、`tconstruct.inspect_tool`、早期工匠过渡与冶炼炉/铸造状态 | `skills/tconstruct/tconstruct-guide/` |
+| `tconstruct-guide` | `tconstruct` | 安装匠魂 | `InfiTool` 真实耐久、冶炼炉燃料灌装、多流体选择切换、浇筑与保模取件流程 | `skills/tconstruct/tconstruct-guide/` |
 | `nei-recipes` | `nei` | 客户端安装 NEI | `nei.search` / `recipes` / `uses` / `info` 配方核实标准工作流 | `skills/nei/nei-recipes/` |
 | `cropsnh-breeding` | `cropsnh` | 安装 CropsNH | 作物架杂交培育、透镜扫描、防踩踏田地规划、杂草/病害处置与属性提纯 | `skills/cropsnh/cropsnh-breeding/` |
 | `forestry-beekeeping` | `forestry` | 安装 Forestry | 蜜蜂单步杂交路径拆解、便携分析仪鉴基因、蜂箱报错排查、回交提纯与框架管理 | `skills/forestry/forestry-beekeeping/` |
