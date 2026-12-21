@@ -49,6 +49,9 @@ tasks.named<ProcessResources>("processResources") {
     from(file("skills/forestry")) {
         into("plugins/forestry/numen/skills/forestry")
     }
+    from(file("skills/thaumcraft")) {
+        into("plugins/thaumcraft/numen/skills/thaumcraft")
+    }
 }
 
 tasks.named<Jar>("jar") {

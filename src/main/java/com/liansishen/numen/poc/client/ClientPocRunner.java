@@ -60,6 +60,7 @@ public final class ClientPocRunner {
         VERIFY_FORESTRY,
         VERIFY_TCONSTRUCT,
         VERIFY_GREGTECH,
+        VERIFY_THAUMCRAFT,
         LEAVING_WORLD,
         SHUTDOWN_WAIT,
         STAY_IN_WORLD,
@@ -221,6 +222,7 @@ public final class ClientPocRunner {
                 case VERIFY_FORESTRY -> stepVerifyForestry(mc);
                 case VERIFY_TCONSTRUCT -> stepVerifyTConstruct(mc);
                 case VERIFY_GREGTECH -> stepVerifyGregTech(mc);
+                case VERIFY_THAUMCRAFT -> stepVerifyThaumcraft(mc);
                 case LEAVING_WORLD -> stepLeavingWorld(mc);
                 case SHUTDOWN_WAIT -> stepShutdownWait(mc);
                 case STAY_IN_WORLD -> stepStayInWorld(mc);
@@ -419,6 +421,13 @@ public final class ClientPocRunner {
             GregTechCheckBridge.reset();
             return State.VERIFY_GREGTECH;
         }
+        if ((current == State.VERIFY_NEI || current == State.VERIFY_CROPSNH
+            || current == State.VERIFY_FORESTRY || current == State.VERIFY_TCONSTRUCT
+            || current == State.VERIFY_GREGTECH)
+            && Loader.isModLoaded("Thaumcraft")) {
+            ThaumcraftCheckBridge.reset();
+            return State.VERIFY_THAUMCRAFT;
+        }
         return State.LEAVING_WORLD;
     }
 
@@ -477,6 +486,18 @@ public final class ClientPocRunner {
             mc.displayGuiScreen(null);
         }
         if (GregTechCheckBridge.step()) {
+            transition(nextCheckAfter(State.VERIFY_GREGTECH));
+        }
+    }
+
+    private void stepVerifyThaumcraft(Minecraft mc) {
+        if (mc.gameSettings != null) {
+            mc.gameSettings.pauseOnLostFocus = false;
+        }
+        if (mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame()) {
+            mc.displayGuiScreen(null);
+        }
+        if (ThaumcraftCheckBridge.step()) {
             transition(State.LEAVING_WORLD);
         }
     }
@@ -533,6 +554,17 @@ public final class ClientPocRunner {
 
         static boolean step() {
             return com.liansishen.numen.plugins.gregtech.GregTechSelfCheck.step();
+        }
+    }
+
+    private static final class ThaumcraftCheckBridge {
+
+        static void reset() {
+            com.liansishen.numen.plugins.thaumcraft.ThaumcraftSelfCheck.reset();
+        }
+
+        static boolean step() {
+            return com.liansishen.numen.plugins.thaumcraft.ThaumcraftSelfCheck.step();
         }
     }
 

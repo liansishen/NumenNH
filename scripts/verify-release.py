@@ -52,6 +52,10 @@ FORBIDDEN_DEV_MOD_PREFIXES = (
     "com/gtnewhorizons/angelica/",
     "forestry/",
     "com/gtnewhorizon/cropsnh/",
+    "thaumcraft/",
+    "thaumic/tinkerer/",
+    "dev/rndmorris/salisarcana/",
+    "com/gtnewhorizons/aspectrecipeindex/",
 )
 
 

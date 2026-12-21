@@ -29,6 +29,7 @@
 | `tconstruct` | `TConstruct` | 双端（按需启用） | 已适配 | 匠魂工具真实耐久（`InfiTool`）/强化详情、冶炼炉感知与燃料灌装、多流体切换、投料熔炼、铸造台/盆放模、浇筑与保模取件、配方与合金查询 |
 | `cropsnh` | `cropsnh` | 双端（按需启用） | 已适配 | CropsNH 作物架与种袋严格脱敏感知、植物透镜扫描、单步图鉴、铺架/种植/收获/除草/拔除/施肥除草剂治病 |
 | `forestry` | `Forestry` | 双端（按需启用） | 已适配 | Forestry 蜂房/蜂箱/大型蜂巢感知、未分析蜜蜂严格脱敏、便携分析仪真耗材鉴定、单步蜂种图鉴、放蜂/放框架/收产物 |
+| `thaumcraft` | `Thaumcraft` | 双端（按需启用） | 已适配（Phase 1） | TC4 脱敏感知（未扫要素/无透镜隐藏节点/无护目镜隐藏明细）、魔导透镜扫描、节点安全充魔、奥术工作台合成与防 Flux 坩埚炼金 |
 
 ### `minecraft`（内置核心内容插件）
 
@@ -82,6 +83,12 @@
 - **真实工具与耗材**：`forestry.analyze_bee` 必须携带 `Forestry:beealyzer` 并真实消耗 1 滴 `Forestry:honeyDrop` 或 `Forestry:honeydew`（堆叠雄蜂自动拆单只鉴定）。
 - **提供接口**：`forestry.inspect_housing`、`forestry.scan_housings`、`forestry.species_info`（单步公开突变，不含杂交树）、`forestry.search_species`、`forestry.list_bees`、`forestry.inspect_bee`、`forestry.analyze_bee`、`forestry.put_bee`、`forestry.put_frame`、`forestry.take_products`。
 
+### `thaumcraft`（Thaumcraft 4 联动插件，Phase 1）
+
+- 通过 `Gate#open("Thaumcraft", "thaumcraft", ...)` 注册，未安装神秘时代时零类加载跳过。
+- **严格视野与脱敏保护**：未扫描物品不暴露要素；未手持魔导透镜且未戴揭示装备时完全隐藏灵气节点；未戴揭示之护目镜时隐藏节点精确要素、坩埚残留与罐/蒸馏器数量；零硬依赖读取 `ThaumicTinkerer` 共享研究书 `player` NBT。
+- **提供接口**：`thaumcraft.knowledge`、`thaumcraft.aspect_tree`、`thaumcraft.aspects`、`thaumcraft.recipes`、`thaumcraft.scan_nodes`、`thaumcraft.scan`、`thaumcraft.charge_wand`、`thaumcraft.arcane_workbench`、`thaumcraft.arcane_craft`、`thaumcraft.crucible`、`thaumcraft.crucible_fill_water`、`thaumcraft.crucible_craft`。
+
 ## 内置技能（`skills/`）
 
 所有内置与联动插件技能统一存放在项目根目录 [`skills/`](skills/README.md) 中，全部面向 **Minecraft 1.7.10 / GTNH 2.9.x** 撰写为简体中文。构建时由 `build.gradle.kts` 的 `processResources` 自动打包进 JAR 对应路径，随插件启用同步到客户端库目录 `config/numennh/client/library/skills/<命名空间>/`。
@@ -105,6 +112,7 @@
 | `nei-recipes` | `nei` | 客户端安装 NEI | `nei.search` / `recipes` / `uses` / `info` 配方核实标准工作流 | `skills/nei/nei-recipes/` |
 | `cropsnh-breeding` | `cropsnh` | 安装 CropsNH | 作物架杂交培育、透镜扫描、防踩踏田地规划、杂草/病害处置与属性提纯 | `skills/cropsnh/cropsnh-breeding/` |
 | `forestry-beekeeping` | `forestry` | 安装 Forestry | 蜜蜂单步杂交路径拆解、便携分析仪鉴基因、蜂箱报错排查、回交提纯与框架管理 | `skills/forestry/forestry-beekeeping/` |
+| `thaumcraft-basics` | `thaumcraft` | 安装 Thaumcraft | TC4 脱敏感知、透镜扫描、护目镜读数、安全充魔、奥术工作台与防 Flux 坩埚炼金 | `skills/thaumcraft/thaumcraft-basics/` |
 
 ## 使用方法
 

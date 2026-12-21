@@ -23,6 +23,7 @@ public final class Builtin {
         gate.open("TConstruct", "tconstruct", content -> () -> TConstructOnForge.install(content));
         gate.open("cropsnh", "cropsnh", content -> () -> CropsNHOnForge.install(content));
         gate.open("Forestry", "forestry", content -> () -> ForestryOnForge.install(content));
+        gate.open("Thaumcraft", "thaumcraft", content -> () -> ThaumcraftOnForge.install(content));
     }
 
     private static final class NeiOnForge {
@@ -57,6 +58,13 @@ public final class Builtin {
 
         static void install(Path content) {
             com.liansishen.numen.plugins.forestry.NumenForestry.install(content);
+        }
+    }
+
+    private static final class ThaumcraftOnForge {
+
+        static void install(Path content) {
+            com.liansishen.numen.plugins.thaumcraft.NumenThaumcraft.install(content);
         }
     }
 }
