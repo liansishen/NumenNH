@@ -137,7 +137,7 @@ final class CropsNHDescribers {
         @Doc("True if the sticks are overrun by weeds.") boolean cropsnhWeed,
         @Doc("True if the planted crop is sick.") boolean cropsnhSick,
         @Doc("True if the planted crop is mature.") boolean cropsnhMature,
-        @Doc("Stored fertilizer level (0-100).") int cropsnhFertilizer,
+        @Doc("Stored fertilizer level (0-200; manual apply caps at 100, Crop Manager reaches 200).") int cropsnhFertilizer,
         @Doc("Stored water level (0-100+).") int cropsnhWater,
         @Doc("Stored Weed-EX protection level (0-100).") int cropsnhWeedEx,
         @Doc("Whether the planted non-weed crop is analyzed (false hides species, stats, exact progress, and failed requirements).") Optional<Boolean> cropsnhAnalyzed,

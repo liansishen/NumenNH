@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.tileentity.TileEntityFurnace;
 import net.minecraft.tileentity.TileEntitySign;
 import net.minecraft.world.WorldServer;
@@ -120,10 +121,33 @@ public final class BlockDescribers {
     public record Storage(
         Optional<List<ItemStorage>> inventories,
         Optional<List<FluidStorage>> fluids,
-        Optional<EnergyStorage> energy) {}
+        Optional<EnergyStorage> energy,
+        @Doc("Other half position when this block is part of a vanilla double chest.") Optional<BlockPos> doubleChestOtherPos) {}
 
     private static Storage storage(NumenPlayer her, BlockPos pos) {
-        return storage(Services.caps().read(her.getServerForPlayer(), pos));
+        WorldServer world = her.getServerForPlayer();
+        Storage base = storage(Services.caps().read(world, pos));
+        if (base == null) {
+            return null;
+        }
+        Optional<BlockPos> other = findDoubleChestOther(world, pos);
+        return other.isEmpty() ? base : new Storage(base.inventories(), base.fluids(), base.energy(), other);
+    }
+
+    private static Optional<BlockPos> findDoubleChestOther(WorldServer world, BlockPos pos) {
+        TileEntity te = world.getTileEntity(pos.x(), pos.y(), pos.z());
+        if (!(te instanceof TileEntityChest chest)) {
+            return Optional.empty();
+        }
+        chest.checkForAdjacentChests();
+        TileEntityChest adj = chest.adjacentChestXPos != null ? chest.adjacentChestXPos
+            : chest.adjacentChestXNeg != null ? chest.adjacentChestXNeg
+                : chest.adjacentChestZPos != null ? chest.adjacentChestZPos
+                    : chest.adjacentChestZNeg;
+        if (adj == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new BlockPos(adj.xCoord, adj.yCoord, adj.zCoord));
     }
 
     static Storage storage(BlockStorageReading reading) {
@@ -166,7 +190,8 @@ public final class BlockDescribers {
             inventories,
             fluids,
             energy == null ? Optional.empty()
-                : Optional.of(new EnergyStorage(energy.stored(), energy.max(), energy.accepts(), energy.provides())));
+                : Optional.of(new EnergyStorage(energy.stored(), energy.max(), energy.accepts(), energy.provides())),
+            Optional.empty());
     }
 
     public record Furnace(

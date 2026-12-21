@@ -55,7 +55,7 @@ public final class CropsNHApi {
         @Doc("True when a crop is planted and must be scanned with cropsnh:plantLens before stats are visible.") boolean needsLens,
         @Doc("True if the crop is sick.") boolean sick,
         @Doc("True if the crop is mature.") boolean mature,
-        @Doc("Stored fertilizer level (0-100).") int fertilizer,
+        @Doc("Stored fertilizer level (0-200; manual apply caps at 100, Crop Manager reaches 200).") int fertilizer,
         @Doc("Stored water level (0-100+).") int water,
         @Doc("Stored Weed-EX level (0-100).") int weedEx,
         @Doc("Block id[:meta] directly beneath the crop sticks (soil).") String soilBlock,

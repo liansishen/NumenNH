@@ -170,17 +170,21 @@ public final class ForestryApi {
 
     // ---- species_info ----
 
-    public record SpeciesQueryArgs(@Doc("Bee species UID, short name, display name, or binomial.") String query) {}
+    public record SpeciesQueryArgs(
+        @Doc("Bee species UID, short name, display name, or binomial.") String query,
+        @Doc("Maximum mutations returned in each of direct_mutations_to / direct_mutations_from (1-100).")
+        @Omitted("15") Optional<Integer> mutationLimit) {}
 
     @Fn("Look up single-step NEI-equivalent details for one public bee species: climate, default traits, products, specialties, direct parent mutations, and direct child mutations (no secret entries and no breeding tree solver).")
-    @Example("local info = forestry.species_info(\"forestry.speciesCommon\")\nprint(info.name, #info.direct_mutations_to)")
+    @Example("local info = forestry.species_info(\"forestry.speciesCommon\")\nprint(info.name, info.total_mutations_to, info.total_mutations_from)")
     @SeeAlso({"forestry.search_species"})
     public static SpeciesInfo speciesInfo(ServerCall call, SpeciesQueryArgs args) {
         IAlleleBeeSpecies sp = ForestryLookups.findPublicSpecies(args.query());
         if (sp == null) {
             throw new ApiError(ErrorKind.NOT_FOUND, "no public bee species matching \"" + args.query() + "\"", null);
         }
-        return ForestryLookups.toSpeciesInfo(sp);
+        int mutLimit = args.mutationLimit().map(v -> Math.max(1, Math.min(v, 100))).orElse(15);
+        return ForestryLookups.toSpeciesInfo(sp, mutLimit);
     }
 
     // ---- search_species ----

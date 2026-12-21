@@ -57,6 +57,40 @@ final class NeiLookups {
     private static final int MAX_SEARCH_LIMIT = 50;
 
     private static final Map<Class<?>, Method> GET_LINES_CACHE = new ConcurrentHashMap<>();
+    // GTNH 2.9.3 (NEI 2.8.178) 仅提供 int getAmount(ItemStack)，新版提供 long getAmountLong(ItemStack)。
+    private static final Method STACK_INFO_GET_AMOUNT_LONG = findStackInfoMethod("getAmountLong");
+    private static final Method STACK_INFO_GET_AMOUNT = findStackInfoMethod("getAmount");
+
+    private static Method findStackInfoMethod(String name) {
+        try {
+            return StackInfo.class.getMethod(name, ItemStack.class);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static long readFluidDisplayAmount(ItemStack rep, FluidStack fs) {
+        long amount = 0L;
+        if (STACK_INFO_GET_AMOUNT_LONG != null) {
+            try {
+                Object v = STACK_INFO_GET_AMOUNT_LONG.invoke(null, rep);
+                if (v instanceof Number n) {
+                    amount = n.longValue();
+                }
+            } catch (Throwable ignored) {}
+        } else if (STACK_INFO_GET_AMOUNT != null) {
+            try {
+                Object v = STACK_INFO_GET_AMOUNT.invoke(null, rep);
+                if (v instanceof Number n) {
+                    amount = n.longValue();
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (amount <= 0L && fs != null) {
+            amount = fs.amount;
+        }
+        return amount;
+    }
 
     private NeiLookups() {}
 
@@ -75,9 +109,23 @@ final class NeiLookups {
 
     static RecipePage recipes(String rawItem, Optional<Integer> meta, Optional<String> categoryFilter) {
         requireReady();
-        ItemStack query = resolveQueryStack(NeiSpec.parse(rawItem, meta));
+        NeiSpec.ParsedSpec spec = NeiSpec.parse(rawItem, meta);
+        ItemStack query = resolveQueryStack(spec);
         List<? extends IRecipeHandler> handlers = GuiCraftingRecipe.getCraftingHandlers("item", query);
-        return collectHandlers(handlers, categoryFilter);
+        RecipePage page = collectHandlers(handlers, categoryFilter);
+        if (!spec.fluid() && spec.explicitMeta() && !page.recipes().isEmpty()) {
+            String exact = NeiSpec.formatItemId(spec.registryId(), spec.meta());
+            List<Recipe> exactMatches = new ArrayList<>();
+            for (Recipe r : page.recipes()) {
+                if (exact.equalsIgnoreCase(r.item())) {
+                    exactMatches.add(r);
+                }
+            }
+            if (!exactMatches.isEmpty()) {
+                return new RecipePage(exactMatches, Optional.empty());
+            }
+        }
+        return page;
     }
 
     static RecipePage uses(String rawItem, Optional<Integer> meta, Optional<String> categoryFilter) {
@@ -264,6 +312,7 @@ final class NeiLookups {
             .orElse(null);
 
         List<Recipe> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         int omitted = 0;
 
         if (handlers == null) {
@@ -295,15 +344,21 @@ final class NeiLookups {
             }
 
             for (int i = 0; i < total; i++) {
-                if (out.size() >= MAX_RECIPES) {
-                    omitted++;
-                    continue;
-                }
                 try {
                     Recipe row = readRecipeRow(handler, i, categoryId, categoryName, catalysts);
-                    if (row != null) {
-                        out.add(row);
+                    if (row == null) {
+                        continue;
                     }
+                    String dedupKey = categoryName + "|" + row.item() + "|" + row.makes()
+                        + "|" + row.alsoMakes() + "|" + row.ingredients();
+                    if (!seen.add(dedupKey)) {
+                        continue;
+                    }
+                    if (out.size() >= MAX_RECIPES) {
+                        omitted++;
+                        continue;
+                    }
+                    out.add(row);
                 } catch (RuntimeException broken) {
                     Constants.LOG.debug(
                         "[numen-nei] skipped unreadable recipe #{} in {}: {}",
@@ -436,10 +491,7 @@ final class NeiLookups {
             String fluidName = (fs != null && fs.getFluid() != null && fs.getFluid().getName() != null)
                 ? fs.getFluid().getName()
                 : "unknown";
-            long amount = StackInfo.getAmountLong(rep);
-            if (amount <= 0L && fs != null) {
-                amount = fs.amount;
-            }
+            long amount = readFluidDisplayAmount(rep, fs);
             return new SlotEntry(true, "", 0, fluidName, Math.max(0L, amount), "", chance, 0);
         }
 

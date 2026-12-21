@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.GuiMainMenu;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.ScreenShotHelper;
@@ -233,9 +234,14 @@ public final class ClientPocRunner {
         }
     }
 
+    private static boolean isMainMenuScreen(GuiScreen screen) {
+        return screen instanceof GuiMainMenu
+            || (screen != null && "lumien.custommainmenu.gui.GuiCustom".equals(screen.getClass().getName()));
+    }
+
     private void stepWaitMainMenu(Minecraft mc) {
-        if (mc.currentScreen instanceof GuiMainMenu) {
-            NumenMod.LOG.info("[NUMEN-CLIENT-POC] Reached GuiMainMenu");
+        if (isMainMenuScreen(mc.currentScreen)) {
+            NumenMod.LOG.info("[NUMEN-CLIENT-POC] Reached main menu ({})", mc.currentScreen.getClass().getName());
             if (mc.gameSettings != null) {
                 mc.gameSettings.pauseOnLostFocus = false;
                 if (this.peaceful) {

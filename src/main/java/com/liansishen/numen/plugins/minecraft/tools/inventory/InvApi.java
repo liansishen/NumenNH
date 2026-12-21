@@ -122,14 +122,29 @@ public final class InvApi {
     }
 
     /** 数哪一样。 */
-    public record Count(@Doc("The item to count.") Item item) {}
+    public record Count(@Doc("The item to count (id, id@meta, id:meta, or Stack entry from minecraft.items).") StackRef item) {}
 
-    @Fn("How many of one item you carry in your backpack.")
+    @Fn("How many of one item you carry in your backpack (supports id, id@meta, id:meta, or Stack entry).")
     @Example("if minecraft.count(\"minecraft:coal\") < 8 then print(\"low on coal\") end")
-    @Note("Instant and read-only; 0 when you carry none.")
+    @Example("print(minecraft.count(\"gregtech:gt.metaitem.01@11035\"))")
+    @Note("Instant and read-only; 0 when you carry none. Passing a bare id sums all metas of that item.")
     @SeeAlso("minecraft.items")
     public static int count(ServerCall call, Count args) {
-        return PlayerInv.carriedCount(call.her().inventory, args.item());
+        InventoryPlayer inv = call.her().inventory;
+        StackRef ref = args.item();
+        if (ref.meta() == null && ref.kind() == null) {
+            return PlayerInv.carriedCount(inv, ref.item());
+        }
+        Stacks.Which which;
+        try {
+            which = ref.in(inv);
+        } catch (com.liansishen.numen.script.ApiError notFound) {
+            if (notFound.kind() == com.liansishen.numen.script.ErrorKind.NOT_FOUND) {
+                return 0;
+            }
+            throw notFound;
+        }
+        return PlayerInv.carriedCount(inv, which::matches);
     }
 
     /** 找哪个名字。 */

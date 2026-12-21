@@ -43,6 +43,9 @@ import tconstruct.library.weaponry.IAmmo;
 import tconstruct.smeltery.inventory.SmelteryContainer;
 import tconstruct.smeltery.logic.CastingBlockLogic;
 import tconstruct.smeltery.logic.SmelteryLogic;
+import tconstruct.tools.inventory.ToolStationContainer;
+import tconstruct.tools.logic.ToolForgeLogic;
+import tconstruct.tools.logic.ToolStationLogic;
 
 /**
  * 匠魂 Lua API：工具耐久与属性详查、冶炼炉感知与多流体选择、投料熔炼、燃料灌装、铸造台/盆放模、浇筑与保模取件、配方与合金查询。
@@ -196,10 +199,31 @@ public final class TConstructApi {
         @Doc("Updated lava tank status (for fill_fuel).") Optional<TankInfo> tank,
         @Doc("Count of items moved, pours triggered, or mB filled.") int amount) {}
 
+    public record SmelteryBrief(
+        @Doc("Number of occupied input slots.") int occupiedSlots,
+        @Doc("Total input slot capacity.") int totalSlots,
+        @Doc("Total molten liquid stored in mB.") int liquidMb,
+        @Doc("Total molten liquid capacity in mB.") int liquidCapacityMb,
+        @Doc("Bottom fluid id ready to drain (omitted if empty).") Optional<String> selectedFluid,
+        @Doc("Ordered list of molten fluids in the smeltery (index 0 pours first).") List<FluidEntry> fluids,
+        @Doc("Active fuel amount in mB.") int fuelMb) {
+
+        static SmelteryBrief of(SmelteryStatus s) {
+            return new SmelteryBrief(
+                s.occupiedSlots(), s.totalSlots(), s.liquidMb(), s.liquidCapacityMb(),
+                s.selectedFluid(), s.fluids(), s.fuelMb());
+        }
+    }
+
     public record SmelteryItemResult(
         @Doc("Number of items moved.") int moved,
         @Doc("Items inserted or extracted.") List<String> items,
-        @Doc("Updated smeltery status.") SmelteryStatus smeltery) {}
+        @Doc("Compact smeltery summary (call tconstruct.inspect_smeltery for full slot/drain/faucet details).") SmelteryBrief smeltery) {}
+
+    public record BuildToolResult(
+        @Doc("Crafted item id@meta.") String item,
+        @Doc("Localized display name of the crafted item.") String name,
+        @Doc("Parsed Tinkers tool stats if the output carries InfiTool data.") Optional<ToolDetails> details) {}
 
     // ---- inspect_tool ----
 
@@ -227,6 +251,10 @@ public final class TConstructApi {
             String got = Stacks.isEmpty(stack) ? "empty hand" : McRegistries.itemId(stack.getItem());
             throw new ApiError(ErrorKind.BAD_ARGUMENT, got + " is not a Tinkers' Construct tool with InfiTool data", null);
         }
+        return readToolDetails(stack, infi);
+    }
+
+    private static ToolDetails readToolDetails(ItemStack stack, NBTTagCompound infi) {
         long max = infi.getInteger("TotalDurability");
         long used = Math.max(0L, max > 0L ? Math.min(infi.getInteger("Damage"), max) : infi.getInteger("Damage"));
         long remaining = Math.max(0L, max - used);
@@ -577,7 +605,7 @@ public final class TConstructApi {
             menu.detectAndSendChanges();
             her.inventory.markDirty();
             SmelteryStatus snap = TConstructLookups.snapshotSmeltery(liveWorld, her, ctrlPos, smeltery);
-            resRef.set(new SmelteryItemResult(moved, inserted, snap));
+            resRef.set(new SmelteryItemResult(moved, inserted, SmelteryBrief.of(snap)));
             return "inserted " + moved + " item(s) into smeltery for melting";
         });
         return Stations.at(call, ctrlPos, SmelteryContainer.class, "Tinkers smeltery", List.of(deed), resRef::get);
@@ -647,7 +675,7 @@ public final class TConstructApi {
             menu.detectAndSendChanges();
             her.inventory.markDirty();
             SmelteryStatus snap = TConstructLookups.snapshotSmeltery(liveWorld, her, ctrlPos, smeltery);
-            resRef.set(new SmelteryItemResult(moved, taken, snap));
+            resRef.set(new SmelteryItemResult(moved, taken, SmelteryBrief.of(snap)));
             return "extracted " + moved + " item(s) from smeltery";
         });
         return Stations.at(call, ctrlPos, SmelteryContainer.class, "Tinkers smeltery", List.of(deed), resRef::get);
@@ -728,5 +756,234 @@ public final class TConstructApi {
         Stacks.Which which = args.item().in(call.her().inventory);
         return call.sync(new TConstructActionTaskRecord(
             call, ActionKind.FILL_FUEL, args.pos(), which, "output", null, false, false, count));
+    }
+
+    // ---- build_tool ----
+
+    public record BuildToolArgs(
+        @Doc("Block position of the Tinkers Tool Station or Tool Forge.") BlockPos pos,
+        @Doc("Tool parts to assemble (2-3 parts for Tool Station, 2-4 parts for Tool Forge).") List<StackRef> parts,
+        @Doc("Optional custom name for the crafted tool.")
+        @Omitted("use the default Tinkers tool name") Optional<String> name) {}
+
+    @Fn("Walk to a Tinkers Tool Station or Tool Forge and assemble a tool from parts in your inventory (automatically tries valid slot orders).")
+    @Example("tconstruct.build_tool({x = 2, y = 4, z = -3}, {\"TConstruct:pickaxeHead@14\", \"TConstruct:binding@14\", \"TConstruct:toolRod@14\"})")
+    @SeeAlso({"tconstruct.inspect_tool", "tconstruct.put_cast", "tconstruct.pour"})
+    public static Pending<BuildToolResult> buildTool(ServerCall call, BuildToolArgs args) {
+        if (args.parts() == null || args.parts().size() < 2 || args.parts().size() > 4) {
+            throw new ApiError(
+                ErrorKind.BAD_ARGUMENT,
+                "parts must contain 2 to 3 items for a Tool Station (or 2 to 4 for a Tool Forge)",
+                null);
+        }
+        NumenPlayer herInit = call.her();
+        List<Stacks.Which> filters = new ArrayList<>(args.parts().size());
+        for (StackRef ref : args.parts()) {
+            if (ref == null) {
+                throw new ApiError(ErrorKind.BAD_ARGUMENT, "parts entries must not be null", null);
+            }
+            filters.add(ref.in(herInit.inventory));
+        }
+        String customName = args.name().map(String::trim).orElse("");
+        BlockPos stationPos = args.pos().immutable();
+        AtomicReference<BuildToolResult> resRef = new AtomicReference<>();
+
+        Deed deed = new Deed((menu, her) -> {
+            WorldServer liveWorld = her.getServerForPlayer();
+            if (!(liveWorld.getTileEntity(stationPos.x(), stationPos.y(), stationPos.z()) instanceof ToolStationLogic logic)) {
+                throw new ApiError(ErrorKind.NOT_FOUND, "no Tinkers tool station or tool forge at " + stationPos, null);
+            }
+            int inputSlots = (logic instanceof ToolForgeLogic) ? 4 : Math.min(3, logic.getSizeInventory() - 1);
+            if (filters.size() > inputSlots) {
+                throw new ApiError(
+                    ErrorKind.BAD_ARGUMENT,
+                    "station at " + stationPos + " supports at most " + inputSlots + " input parts, got " + filters.size(),
+                    null);
+            }
+            for (int s = 1; s <= inputSlots; s++) {
+                if (!Stacks.isEmpty(logic.getStackInSlot(s))) {
+                    throw new ApiError(
+                        ErrorKind.FAILED,
+                        "tool station input slot " + s + " is not empty at " + stationPos,
+                        null);
+                }
+            }
+
+            List<ItemStack> taken = new ArrayList<>(filters.size());
+            for (Stacks.Which which : filters) {
+                Optional<Stacks.Pick> pickOpt = Stacks.pick(her.inventory, which);
+                if (pickOpt.isEmpty()) {
+                    for (ItemStack back : taken) {
+                        returnToInventory(her, back);
+                    }
+                    her.inventory.markDirty();
+                    menu.detectAndSendChanges();
+                    throw new ApiError(
+                        ErrorKind.NO_MATERIAL,
+                        "you do not carry matching " + McRegistries.itemId(which.item()),
+                        null);
+                }
+                int slot = pickOpt.get().slot();
+                ItemStack stack = her.inventory.mainInventory[slot];
+                ItemStack one = stack.copy();
+                one.stackSize = 1;
+                if (stack.stackSize <= 1) {
+                    her.inventory.mainInventory[slot] = null;
+                } else {
+                    stack.stackSize--;
+                }
+                taken.add(one);
+            }
+
+            List<int[]> perms = generateIndexPermutations(taken.size());
+            boolean matched = false;
+            for (int[] perm : perms) {
+                for (int s = 1; s <= inputSlots; s++) {
+                    logic.setInventorySlotContents(s, null);
+                }
+                for (int i = 0; i < perm.length; i++) {
+                    logic.setInventorySlotContents(i + 1, taken.get(perm[i]).copy());
+                }
+                logic.setToolname(customName);
+                logic.buildTool(customName);
+                if (!Stacks.isEmpty(logic.getStackInSlot(0))) {
+                    matched = true;
+                    break;
+                }
+            }
+
+            if (!matched) {
+                for (int s = 1; s <= inputSlots; s++) {
+                    logic.setInventorySlotContents(s, null);
+                }
+                logic.setToolname("");
+                logic.markDirty();
+                for (ItemStack back : taken) {
+                    returnToInventory(her, back);
+                }
+                her.inventory.markDirty();
+                menu.detectAndSendChanges();
+                throw new ApiError(
+                    ErrorKind.FAILED,
+                    "no valid Tinkers tool recipe matched those parts at " + stationPos,
+                    null);
+            }
+
+            ItemStack expected = logic.getStackInSlot(0).copy();
+            ItemStack[] beforeInv = snapshotInventory(her.inventory.mainInventory);
+            int[] beforeInputCounts = new int[inputSlots + 1];
+            for (int s = 1; s <= inputSlots; s++) {
+                ItemStack st = logic.getStackInSlot(s);
+                beforeInputCounts[s] = Stacks.isEmpty(st) ? 0 : st.stackSize;
+            }
+
+            menu.slotClick(0, 0, 1, her);
+
+            boolean anyConsumed = false;
+            for (int s = 1; s <= inputSlots; s++) {
+                ItemStack st = logic.getStackInSlot(s);
+                int now = Stacks.isEmpty(st) ? 0 : st.stackSize;
+                if (now < beforeInputCounts[s]) {
+                    anyConsumed = true;
+                }
+            }
+            ItemStack crafted = findNewInventoryStack(beforeInv, her.inventory.mainInventory);
+            if (crafted == null && !Stacks.isEmpty(her.inventory.getItemStack())) {
+                ItemStack cursor = her.inventory.getItemStack();
+                her.inventory.setItemStack(null);
+                crafted = cursor.copy();
+                returnToInventory(her, cursor);
+            }
+
+            for (int s = 1; s <= inputSlots; s++) {
+                ItemStack leftover = logic.getStackInSlot(s);
+                if (!Stacks.isEmpty(leftover)) {
+                    logic.setInventorySlotContents(s, null);
+                    returnToInventory(her, leftover);
+                }
+            }
+            logic.setToolname("");
+            logic.markDirty();
+            liveWorld.markBlockForUpdate(stationPos.x(), stationPos.y(), stationPos.z());
+            her.inventory.markDirty();
+            menu.detectAndSendChanges();
+
+            if (crafted == null || !anyConsumed) {
+                throw new ApiError(
+                    ErrorKind.FAILED,
+                    "tool station crafting failed to move " + McRegistries.itemKeyAlwaysMeta(expected)
+                        + " into inventory (consumed=" + anyConsumed + ", inventory may be full)",
+                    null);
+            }
+
+            NBTTagCompound infi = TConstructDescribers.infiTool(crafted);
+            Optional<ToolDetails> details = infi != null ? Optional.of(readToolDetails(crafted, infi)) : Optional.empty();
+            resRef.set(new BuildToolResult(
+                McRegistries.itemKeyAlwaysMeta(crafted),
+                TConstructLookups.stripFormatting(crafted.getDisplayName()),
+                details));
+            return "crafted " + McRegistries.itemKeyAlwaysMeta(crafted) + " at " + stationPos;
+        });
+        return Stations.at(call, stationPos, ToolStationContainer.class, "Tinkers tool station", List.of(deed), resRef::get);
+    }
+
+    private static void returnToInventory(NumenPlayer her, ItemStack stack) {
+        if (Stacks.isEmpty(stack)) {
+            return;
+        }
+        ItemStack copy = stack.copy();
+        if (!her.inventory.addItemStackToInventory(copy) && copy.stackSize > 0) {
+            her.dropPlayerItemWithRandomChoice(copy, false);
+        }
+    }
+
+    private static ItemStack[] snapshotInventory(ItemStack[] inv) {
+        ItemStack[] snap = new ItemStack[inv.length];
+        for (int i = 0; i < inv.length; i++) {
+            snap[i] = Stacks.isEmpty(inv[i]) ? null : inv[i].copy();
+        }
+        return snap;
+    }
+
+    private static ItemStack findNewInventoryStack(ItemStack[] before, ItemStack[] after) {
+        for (int i = 0; i < after.length; i++) {
+            ItemStack now = after[i];
+            if (Stacks.isEmpty(now)) {
+                continue;
+            }
+            ItemStack prev = i < before.length ? before[i] : null;
+            if (Stacks.isEmpty(prev)) {
+                return now.copy();
+            }
+            if (!ItemStack.areItemStacksEqual(prev, now) && now.stackSize >= prev.stackSize) {
+                return now.copy();
+            }
+        }
+        return null;
+    }
+
+    private static List<int[]> generateIndexPermutations(int n) {
+        List<int[]> out = new ArrayList<>();
+        int[] arr = new int[n];
+        for (int i = 0; i < n; i++) {
+            arr[i] = i;
+        }
+        permuteIndices(arr, 0, out);
+        return out;
+    }
+
+    private static void permuteIndices(int[] arr, int idx, List<int[]> out) {
+        if (idx == arr.length) {
+            out.add(arr.clone());
+            return;
+        }
+        for (int i = idx; i < arr.length; i++) {
+            int tmp = arr[idx];
+            arr[idx] = arr[i];
+            arr[i] = tmp;
+            permuteIndices(arr, idx + 1, out);
+            arr[i] = arr[idx];
+            arr[idx] = tmp;
+        }
     }
 }

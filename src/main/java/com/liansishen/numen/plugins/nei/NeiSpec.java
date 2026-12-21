@@ -21,7 +21,12 @@ public final class NeiSpec {
     private static final Pattern ID_PART = Pattern.compile("[A-Za-z0-9_./-]+");
     private static final Pattern DIGITS = Pattern.compile("[0-9]+");
 
-    public record ParsedSpec(boolean fluid, String registryId, int meta, String fluidName) {}
+    public record ParsedSpec(boolean fluid, String registryId, int meta, String fluidName, boolean explicitMeta) {
+
+        public ParsedSpec(boolean fluid, String registryId, int meta, String fluidName) {
+            this(fluid, registryId, meta, fluidName, false);
+        }
+    }
 
     private NeiSpec() {}
 
@@ -50,7 +55,21 @@ public final class NeiSpec {
             return new ParsedSpec(true, "", 0, fluidName);
         }
 
-        String[] parts = trimmed.split(":", -1);
+        String work = trimmed;
+        Integer atMeta = null;
+        int at = trimmed.lastIndexOf('@');
+        if (at >= 0) {
+            String metaPart = trimmed.substring(at + 1).strip();
+            if (!DIGITS.matcher(metaPart).matches()) {
+                throw new ApiError(ErrorKind.BAD_ARGUMENT,
+                    "invalid metadata in \"" + raw + "\"",
+                    "write \"mod:item@meta\" or \"mod:item:meta\" with a non-negative integer meta (0-" + MAX_META + ")");
+            }
+            atMeta = parseMeta(metaPart, raw);
+            work = trimmed.substring(0, at).strip();
+        }
+
+        String[] parts = work.split(":", -1);
         String namespace;
         String path;
         Integer parsedMeta = null;
@@ -59,7 +78,7 @@ public final class NeiSpec {
             namespace = "minecraft";
             path = parts[0];
         } else if (parts.length == 2) {
-            if (DIGITS.matcher(parts[1]).matches()) {
+            if (atMeta == null && DIGITS.matcher(parts[1]).matches()) {
                 namespace = "minecraft";
                 path = parts[0];
                 parsedMeta = parseMeta(parts[1], raw);
@@ -67,7 +86,7 @@ public final class NeiSpec {
                 namespace = parts[0];
                 path = parts[1];
             }
-        } else if (parts.length == 3) {
+        } else if (parts.length == 3 && atMeta == null) {
             if (!DIGITS.matcher(parts[2]).matches()) {
                 throw new ApiError(ErrorKind.BAD_ARGUMENT,
                     "invalid metadata in \"" + raw + "\"",
@@ -79,7 +98,7 @@ public final class NeiSpec {
         } else {
             throw new ApiError(ErrorKind.BAD_ARGUMENT,
                 "invalid item spec \"" + raw + "\"",
-                "use \"item\", \"mod:item\", \"mod:item:meta\" or \"fluid:<name>\"");
+                "use \"item\", \"mod:item\", \"mod:item@meta\", \"mod:item:meta\" or \"fluid:<name>\"");
         }
 
         if (namespace.isEmpty() || path.isEmpty()
@@ -87,9 +106,14 @@ public final class NeiSpec {
             || !ID_PART.matcher(path).matches()) {
             throw new ApiError(ErrorKind.BAD_ARGUMENT,
                 "invalid item id \"" + raw + "\"",
-                "use \"mod:item\" or \"mod:item:meta\" with letters, digits, _ - . /");
+                "use \"mod:item\", \"mod:item@meta\" or \"mod:item:meta\" with letters, digits, _ - . /");
         }
 
+        if (atMeta != null) {
+            parsedMeta = atMeta;
+        }
+
+        boolean hasExplicitMeta = (explicitMeta != null && explicitMeta.isPresent()) || parsedMeta != null;
         int finalMeta = 0;
         if (explicitMeta != null && explicitMeta.isPresent()) {
             int ext = explicitMeta.get();
@@ -99,7 +123,7 @@ public final class NeiSpec {
             }
             if (parsedMeta != null && parsedMeta != ext) {
                 throw new ApiError(ErrorKind.BAD_ARGUMENT,
-                    "conflicting metadata for \"" + raw + "\": meta=" + ext + " vs :" + parsedMeta,
+                    "conflicting metadata for \"" + raw + "\": meta=" + ext + " vs " + parsedMeta,
                     "pass meta in only one place");
             }
             finalMeta = ext;
@@ -107,7 +131,7 @@ public final class NeiSpec {
             finalMeta = parsedMeta;
         }
 
-        return new ParsedSpec(false, namespace + ":" + path, finalMeta, "");
+        return new ParsedSpec(false, namespace + ":" + path, finalMeta, "", hasExplicitMeta);
     }
 
     private static int parseMeta(String text, String raw) {

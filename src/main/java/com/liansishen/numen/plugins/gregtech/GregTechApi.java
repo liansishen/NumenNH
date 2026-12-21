@@ -274,6 +274,33 @@ public final class GregTechApi {
             infoLines);
     }
 
+    // ---- wait_idle ----
+
+    public record WaitIdleArgs(
+        @Doc("Block position of the GregTech machine or multiblock controller.") BlockPos pos,
+        @Doc("Maximum wait time in seconds (1-120).")
+        @Omitted("60") Optional<Integer> timeoutSeconds,
+        @Doc("Polling interval in seconds (1-10).")
+        @Omitted("1") Optional<Integer> pollSeconds) {}
+
+    public record WaitIdleResult(
+        @Doc("True when the machine became idle before timeout.") boolean idle,
+        @Doc("True when timeout_seconds elapsed while the machine was still running.") boolean timedOut,
+        @Doc("Final active state when wait ended.") boolean active,
+        @Doc("Final progress ticks.") int progress,
+        @Doc("Final max progress ticks.") int maxProgress,
+        @Doc("Elapsed wait duration in seconds.") double waitedSeconds) {}
+
+    @Fn("Wait server-side until a GregTech machine or multiblock controller becomes idle (without spending script loop calls), returning its final active/progress state.")
+    @Example("local w = gregtech.wait_idle({x = 280, y = 4, z = -299}, {timeout_seconds = 60})")
+    @SeeAlso({"gregtech.machine", "gregtech.take_output"})
+    public static Pending<WaitIdleResult> waitIdle(ServerCall call, WaitIdleArgs args) {
+        int timeoutSec = Math.max(1, Math.min(args.timeoutSeconds().orElse(60), 120));
+        int pollSec = Math.max(1, Math.min(args.pollSeconds().orElse(1), 10));
+        requireMachine(call.her().getServerForPlayer(), args.pos());
+        return call.sync(new GregTechWaitIdleTaskRecord(call, args.pos(), timeoutSec, pollSec));
+    }
+
     // ---- multiblock ----
 
     @Fn("Inspect a GregTech multiblock topology in full from either its controller or any attached hatch: io_mode (hatches vs controller), formed status, energy/steam totals, coil heating capacity, separation/batch/voiding modes, muffler obstruction, maintenance issues, and every hatch with coordinates, 1-based index, circuit, locks, items, and fluids.")

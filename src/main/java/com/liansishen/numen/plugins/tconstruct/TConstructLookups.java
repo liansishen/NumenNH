@@ -1,5 +1,7 @@
 package com.liansishen.numen.plugins.tconstruct;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -64,6 +66,89 @@ final class TConstructLookups {
     private static final int[][] HORIZONTAL_DIRS = {
         { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 }
     };
+
+    // GTNH 2.9.3 (TConstruct 1.14.126) 缺失 getCastingDelay/getMaxCastingDelay/getRecipeOutput，仅保留 protected 字段。
+    private static final Field CASTING_DELAY_FIELD = findCastingField("castingDelay");
+    private static final Field MAX_CASTING_DELAY_FIELD = findCastingField("maxCastingDelay");
+    private static final Method CASTING_DELAY_METHOD = findCastingMethod("getCastingDelay");
+    private static final Method MAX_CASTING_DELAY_METHOD = findCastingMethod("getMaxCastingDelay");
+    private static final Method CASTING_RECIPE_OUTPUT_METHOD = findCastingMethod("getRecipeOutput");
+
+    private static Field findCastingField(String name) {
+        try {
+            Field f = CastingBlockLogic.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Method findCastingMethod(String name) {
+        try {
+            Method m = CastingBlockLogic.class.getMethod(name);
+            m.setAccessible(true);
+            return m;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static int castingDelay(CastingBlockLogic c) {
+        if (c == null) {
+            return 0;
+        }
+        if (CASTING_DELAY_FIELD != null) {
+            try {
+                return CASTING_DELAY_FIELD.getInt(c);
+            } catch (Throwable ignored) {}
+        }
+        if (CASTING_DELAY_METHOD != null) {
+            try {
+                Object v = CASTING_DELAY_METHOD.invoke(c);
+                if (v instanceof Number n) {
+                    return n.intValue();
+                }
+            } catch (Throwable ignored) {}
+        }
+        return 0;
+    }
+
+    static int maxCastingDelay(CastingBlockLogic c) {
+        if (c == null) {
+            return 0;
+        }
+        if (MAX_CASTING_DELAY_FIELD != null) {
+            try {
+                return MAX_CASTING_DELAY_FIELD.getInt(c);
+            } catch (Throwable ignored) {}
+        }
+        if (MAX_CASTING_DELAY_METHOD != null) {
+            try {
+                Object v = MAX_CASTING_DELAY_METHOD.invoke(c);
+                if (v instanceof Number n) {
+                    return n.intValue();
+                }
+            } catch (Throwable ignored) {}
+        }
+        return 0;
+    }
+
+    static ItemStack castingRecipeOutput(CastingBlockLogic c) {
+        if (c == null) {
+            return null;
+        }
+        if (CASTING_RECIPE_OUTPUT_METHOD != null) {
+            try {
+                Object v = CASTING_RECIPE_OUTPUT_METHOD.invoke(c);
+                if (v instanceof ItemStack st) {
+                    return st;
+                }
+            } catch (Throwable ignored) {}
+        }
+        CastingRecipe recipe = findCastingRecipeFor(c, c.getFluid(), c.getStackInSlot(0));
+        return recipe != null ? recipe.getResult() : null;
+    }
 
     record ResolvedSmeltery(BlockPos pos, SmelteryLogic logic) {}
 
@@ -528,7 +613,7 @@ final class TConstructLookups {
         ItemStack outStack = c.getStackInSlot(1);
         FluidStack fs = c.getFluid();
         boolean hasFluid = fs != null && fs.getFluid() != null && fs.amount > 0;
-        ItemStack expected = hasFluid ? c.getRecipeOutput() : null;
+        ItemStack expected = hasFluid ? castingRecipeOutput(c) : null;
 
         BlockPos above = new BlockPos(pos.x(), pos.y() + 1, pos.z());
         TileEntity aboveTe = world.getTileEntity(above.x(), above.y(), above.z());
@@ -552,8 +637,8 @@ final class TConstructLookups {
             hasFluid ? fs.amount : 0,
             c.getCapacity(),
             !Stacks.isEmpty(expected) ? Optional.of(McRegistries.itemKeyAlwaysMeta(expected)) : Optional.empty(),
-            c.getCastingDelay(),
-            c.getMaxCastingDelay(),
+            castingDelay(c),
+            maxCastingDelay(c),
             c.getProgress(),
             hasFluid,
             Optional.ofNullable(faucetPos),
@@ -617,7 +702,7 @@ final class TConstructLookups {
             if (fluidFilter != null && rankFluidQuery(fluidFilter, fid, fName) < 0) {
                 continue;
             }
-            if (outputFilter != null && !matchesText(outputFilter, outId, outName)) {
+            if (outputFilter != null && !matchesItemFilter(outputFilter, outId, outName)) {
                 continue;
             }
             if (castFilter != null) {
@@ -625,7 +710,7 @@ final class TConstructLookups {
                     if (hasCast) {
                         continue;
                     }
-                } else if (!hasCast || !matchesText(castFilter, castId, castName)) {
+                } else if (!hasCast || !matchesItemFilter(castFilter, castId, castName)) {
                     continue;
                 }
             }
@@ -714,6 +799,48 @@ final class TConstructLookups {
             results.add(new AlloyInfo(resId, resName, mix.result.amount, inputs));
         }
         return results;
+    }
+
+    /**
+     * 精确/模糊物品过滤器：
+     * <ul>
+     *   <li>含 {@code @meta} 或三段 {@code mod:item:meta} 时严格等值匹配（避免 {@code @2} 误匹配 {@code @20}）；</li>
+     *   <li>含 {@code mod:item}（无 meta）时匹配基础 ID 精确相等；</li>
+     *   <li>否则退回子串模糊匹配 ID 与显示名。</li>
+     * </ul>
+     */
+    static boolean matchesItemFilter(String filter, String itemIdWithMeta, String displayName) {
+        String f = filter.trim().toLowerCase(Locale.ROOT);
+        if (f.isEmpty()) {
+            return true;
+        }
+        String lid = itemIdWithMeta != null ? itemIdWithMeta.toLowerCase(Locale.ROOT) : "";
+        // 将 mod:item:meta 归一化为 mod:item@meta
+        String[] colonParts = f.split(":", -1);
+        if (!f.contains("@") && colonParts.length == 3 && isAllDigits(colonParts[2])) {
+            f = colonParts[0] + ":" + colonParts[1] + "@" + colonParts[2];
+        }
+        if (f.contains("@")) {
+            return lid.equals(f);
+        }
+        if (f.contains(":")) {
+            int at = lid.lastIndexOf('@');
+            String baseId = at >= 0 ? lid.substring(0, at) : lid;
+            return baseId.equals(f);
+        }
+        return matchesText(filter, itemIdWithMeta, displayName);
+    }
+
+    private static boolean isAllDigits(String s) {
+        if (s.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            if (!Character.isDigit(s.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean matchesText(String filter, String id, String name) {

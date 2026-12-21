@@ -272,7 +272,7 @@ final class TConstructActionTask extends InReachTask<TConstructActionTaskRecord,
         }
         if (c.getFluid() != null && c.getFluid().amount > 0) {
             fail("casting block is still cooling " + TConstructLookups.fluidIdOf(c.getFluid())
-                + " (" + c.getProgress() + "%, " + c.getCastingDelay() + " ticks left)", FailureType.UNKNOWN);
+                + " (" + c.getProgress() + "%, " + TConstructLookups.castingDelay(c) + " ticks left)", FailureType.UNKNOWN);
             return TaskState.FAILED;
         }
         boolean hasCast = !Stacks.isEmpty(c.getStackInSlot(0));
@@ -489,7 +489,7 @@ final class TConstructActionTask extends InReachTask<TConstructActionTaskRecord,
             boolean hasOut = !Stacks.isEmpty(casting.getStackInSlot(1));
             FluidStack curFluid = casting.getFluid();
             boolean hasFluid = curFluid != null && curFluid.amount > 0;
-            int delay = casting.getCastingDelay();
+            int delay = TConstructLookups.castingDelay(casting);
             if (hasFluid || delay > 0 || hasOut) {
                 sawFluidOrActive = true;
             }

@@ -1,6 +1,7 @@
 package com.liansishen.numen.plugins.gregtech;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -1034,20 +1035,53 @@ final class GregTechMultiblocks {
         return false;
     }
 
+    // GTNH 2.9.3 (GT 5.09.54.279) 仅存在无参 String[] getInfoData()，新版存在 getInfoData(List<IChatComponent>)。
+    private static final Method GT_GET_INFO_LIST = findGtMethod("getInfoData", List.class);
+    private static final Method GT_GET_INFO_ARRAY = findGtMethod("getInfoData");
+
+    private static Method findGtMethod(String name, Class<?>... params) {
+        try {
+            return IGregTechTileEntity.class.getMethod(name, params);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     static List<String> readInfoLines(IGregTechTileEntity gtTe) {
         List<String> infoLines = new ArrayList<>();
-        try {
-            List<IChatComponent> rawInfo = new ArrayList<>();
-            gtTe.getInfoData(rawInfo);
-            for (IChatComponent comp : rawInfo) {
-                if (comp != null) {
-                    String text = GregTechDescribers.stripFormatting(comp.getUnformattedText());
-                    if (!text.isEmpty()) {
-                        infoLines.add(text);
+        if (gtTe == null) {
+            return infoLines;
+        }
+        if (GT_GET_INFO_LIST != null) {
+            try {
+                List<IChatComponent> rawInfo = new ArrayList<>();
+                GT_GET_INFO_LIST.invoke(gtTe, rawInfo);
+                for (IChatComponent comp : rawInfo) {
+                    if (comp != null) {
+                        String text = GregTechDescribers.stripFormatting(comp.getUnformattedText());
+                        if (!text.isEmpty()) {
+                            infoLines.add(text);
+                        }
                     }
                 }
-            }
-        } catch (RuntimeException ignored) {}
+                return infoLines;
+            } catch (Throwable ignored) {}
+        }
+        if (GT_GET_INFO_ARRAY != null) {
+            try {
+                Object raw = GT_GET_INFO_ARRAY.invoke(gtTe);
+                if (raw instanceof String[] lines) {
+                    for (String line : lines) {
+                        if (line != null) {
+                            String text = GregTechDescribers.stripFormatting(line);
+                            if (!text.isEmpty()) {
+                                infoLines.add(text);
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
         return infoLines;
     }
 

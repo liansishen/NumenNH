@@ -337,7 +337,9 @@ final class CropsNHActionTask extends InReachTask<CropsNHActionTaskRecord, Crops
             return beginUseBlock(world, r.pos, false, false);
         }
 
-        return switch (interaction.tick()) {
+        Interaction.Status[] holder = new Interaction.Status[1];
+        player.fakeClient().runWithSuppressedChat(() -> holder[0] = interaction.tick());
+        return switch (holder[0]) {
             case RUNNING -> TaskState.RUNNING;
             case FAILED -> {
                 fail(interaction.failReason(), interaction.failType());

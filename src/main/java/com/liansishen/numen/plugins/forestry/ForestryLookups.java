@@ -402,8 +402,10 @@ final class ForestryLookups {
         @Doc("Default template traits for this species.") Optional<BeeTraits> defaultTraits,
         @Doc("Regular products.") List<SpeciesProduct> products,
         @Doc("Specialty products (require jubilant bee).") List<SpeciesProduct> specialties,
-        @Doc("Direct single-step parent pairs that mutate into this species.") List<MutationStep> directMutationsTo,
-        @Doc("Direct single-step mutations where this species acts as a parent.") List<MutationStep> directMutationsFrom) {}
+        @Doc("Direct single-step parent pairs that mutate into this species (up to mutation_limit).") List<MutationStep> directMutationsTo,
+        @Doc("Direct single-step mutations where this species acts as a parent (up to mutation_limit).") List<MutationStep> directMutationsFrom,
+        @Doc("Total non-secret parent mutations producing this species.") int totalMutationsTo,
+        @Doc("Total non-secret child mutations using this species.") int totalMutationsFrom) {}
 
     // ---- 蜜蜂与基因组读取（严格反透视） ----
 
@@ -868,6 +870,11 @@ final class ForestryLookups {
     }
 
     static SpeciesInfo toSpeciesInfo(IAlleleBeeSpecies sp) {
+        return toSpeciesInfo(sp, 15);
+    }
+
+    static SpeciesInfo toSpeciesInfo(IAlleleBeeSpecies sp, int mutationLimit) {
+        int cap = Math.max(1, Math.min(mutationLimit, 100));
         IBeeRoot root = BeeManager.beeRoot;
         Optional<BeeTraits> defaultTraits = Optional.empty();
         if (root != null) {
@@ -939,6 +946,11 @@ final class ForestryLookups {
             ? stripFormatting(sp.getBranch().getName())
             : "";
 
+        int totalTo = toList.size();
+        int totalFrom = fromList.size();
+        List<MutationStep> trimmedTo = totalTo > cap ? new ArrayList<>(toList.subList(0, cap)) : toList;
+        List<MutationStep> trimmedFrom = totalFrom > cap ? new ArrayList<>(fromList.subList(0, cap)) : fromList;
+
         return new SpeciesInfo(
             sp.getUID(),
             speciesDisplayName(sp),
@@ -950,8 +962,10 @@ final class ForestryLookups {
             defaultTraits,
             readProductList(sp.getProductChances()),
             readProductList(sp.getSpecialtyChances()),
-            toList,
-            fromList);
+            trimmedTo,
+            trimmedFrom,
+            totalTo,
+            totalFrom);
     }
 
     static boolean matchesProductQuery(IAlleleBeeSpecies sp, String lowerQuery) {

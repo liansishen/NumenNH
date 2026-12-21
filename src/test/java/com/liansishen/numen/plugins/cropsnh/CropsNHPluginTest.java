@@ -12,6 +12,7 @@ import org.junit.Test;
 
 import com.liansishen.numen.api.sdk.ApiFunction;
 import com.liansishen.numen.api.sdk.ApiRegistry;
+import com.liansishen.numen.api.sdk.ApiSearch;
 import com.liansishen.numen.api.sdk.ApiTester;
 import com.liansishen.numen.script.ApiError;
 import com.liansishen.numen.script.ErrorKind;
@@ -104,6 +105,24 @@ public class CropsNHPluginTest {
 
         List<ApiTester.Lint> guideLint = ApiTester.lint(List.of(new ApiTester.Text("cropsnh.guide", CropsNHGuide.TEXT)));
         assertTrue("unexpected cropsnh guide lint issues: " + guideLint, guideLint.isEmpty());
+
+        String batchDoc = ApiSearch.search(
+            "cropsnh.inspect,cropsnh.plant,cropsnh.place_sticks,cropsnh.scan_lens,cropsnh.uproot,cropsnh.weed,cropsnh.harvest,cropsnh.apply",
+            10,
+            null);
+        assertEquals("CropStickStatus should appear once", 1, countOccurrences(batchDoc, "---@class cropsnh.CropStickStatus"));
+        assertEquals("ActionResult should appear once", 1, countOccurrences(batchDoc, "---@class cropsnh.ActionResult"));
+        assertTrue("deduplicated batch doc should stay compact (< 12000 chars), got " + batchDoc.length(), batchDoc.length() < 12000);
+    }
+
+    private static int countOccurrences(String text, String needle) {
+        int count = 0;
+        int idx = 0;
+        while ((idx = text.indexOf(needle, idx)) >= 0) {
+            count++;
+            idx += needle.length();
+        }
+        return count;
     }
 
     private static void assertBadArgument(Runnable action) {

@@ -184,8 +184,8 @@ final class TConstructDescribers {
             Optional<String> fluidText = fs != null && fs.getFluid() != null && fs.amount > 0
                 ? Optional.of(McRegistries.fluidId(fs.getFluid()) + ":" + fs.amount + "/" + c.getCapacity())
                 : Optional.empty();
-            int maxDelay = c.getMaxCastingDelay();
-            int delay = c.getCastingDelay();
+            int maxDelay = TConstructLookups.maxCastingDelay(c);
+            int delay = TConstructLookups.castingDelay(c);
             return new SmelterySummary(
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
