@@ -29,7 +29,7 @@ description: 神秘时代（Thaumcraft 4）Phase 2 指南：研究台要素合�
 1. 先用 `thaumcraft.knowledge` 与 `thaumcraft.aspect_tree` 确认前置研究、已发现要素与研究点数池。
 2. 若缺少所需复合要素点数，用 `thaumcraft.combine_aspects(tablePos, a1, a2, {count = n})` 合成。
 3. 调用 `thaumcraft.create_research_note(researchKey)` 制作未完成研究笔记（需要 `minecraft:paper` 与有墨文具）。
-4. 调用 `thaumcraft.research_solve(tablePos, {auto_solve = true, take_note = true})`；求解器仅使用已发现要素和真实点数（及书架/水晶簇奖励要素）。若提示缺少锚点要素或点数不足，先去扫描或合成对应要素。
+4. 调用 `thaumcraft.research_solve(tablePos, {auto_solve = true, take_note = true})`；求解器使用 A* 与要素图解耦回退，可自动解决多锚点长链（如 `CAP_thaumium`），仅使用已发现要素和真实点数（及书架/水晶簇奖励要素）。若提示缺少锚点要素或点数不足，先去扫描或合成对应要素。
 5. 若要给玩家使用，可调用 `thaumcraft.duplicate_research(tablePos, {take_note = true})` 复制完成态研究笔记（`damage 64`，在 GTNH Salis-Arcana 下免消耗研究点数，仅真实消耗纸与墨囊）；**自己或玩家满足前置条件后手持完成态笔记右键即可直接解锁**。若服内装有 Thaumic Tinkerer，也可用知识共享之书右键同步研究。
 
 ## 工作流二：源质蒸馏与管网配置

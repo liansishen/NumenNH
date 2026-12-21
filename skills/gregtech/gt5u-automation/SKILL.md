@@ -23,6 +23,7 @@ description: GregTech 5 Unofficial (GT5u) 单方块与多方块机器交互、�
 | `gregtech.multiblock(pos)` | 从控制器或任一附属仓室坐标读取完整多方块拓扑（`io_mode`、成型、电压/蒸汽、线圈炉温、输入隔离、消声仓堵塞、维护问题与全部仓室坐标/电路/锁定/内容） |
 | `gregtech.maintain(pos, [{duct_tape}])` | 走近维护仓用背包里的真实 GT 工具与焊料（或胶带）修护维护问题；`duct_tape` 支持 `"auto"`（默认）/ `"always"` / `"never"` |
 | `gregtech.machine(pos)` | 完整查看单个机器、仓室、管道或控制器（含所属主机 `controller_pos`、槽位角色、流体、覆板、`connections` 与锁定状态） |
+| `gregtech.wait_idle(pos, [{timeout_seconds, poll_seconds}])` | 服务端等待单方块或多方块空闲（不占脚本循环调用配额，默认 60s） |
 | `gregtech.put(pos, item, [count], [{role, slot, circuit, bus}])` | 投料；对仓室型多方块主机自动路由到匹配输入总线，**多总线不同电路时必须传 `circuit` 或 `bus`** |
 | `gregtech.take(pos, [count], [{role, item, slot, bus}])` | 按角色/物品过滤/槽位或 `bus` 序号取出物品；仓室型主机自动路由到输出/输入总线 |
 | `gregtech.take_output(pos, [count], [{bus}])` | 快捷从机器或输出总线取走成品 |

@@ -10,6 +10,10 @@ description: CropsNH 2.1.x 作物杂交培育、植物透镜扫描分析、防�
 ## 核心规则（严守生存机制）
 
 - **绝不透视未分析种袋与作物**：未分析的 `cropsnh:genericSeed` 与架上未分析新苗不会显示品种、Tier、三维属性（Growth / Gain / Resistance）、精确进度与生长缺口；必须携带 **`cropsnh:plantLens`** 调用 `cropsnh.scan_lens(pos)` 扫描分析。
+- **低抗性（`Resistance < 10`）防丢种铁律 — 原地无损蛙跳**：强化铲（`cropsnh:reinforcedSpade`）掉种数公式为 `Resistance / 10 + (rand(10) < Resistance % 10 ? 1 : 0)`，`Resistance < 10` 时铲起/拔除有 `(10 - R) × 10%` 概率 0 掉落、直接销毁子代。因此 `Resistance < 10` 阶段绝不把更强子代铲起移栽，应采用 **2×2（3 成熟亲本 + 1 双杂交架）原地蛙跳**：保留新长出的更强子代原地长熟，仅 `cropsnh.uproot` 淘汰 2×2 中**最弱**的旧亲本并升回双架继续繁殖（新双架永远正交邻接 2 株成熟强亲本，拓扑闭合且零丢种）。
+- **手动施肥上限 `100` 与高档纯正向提纯门槛 `101`**：手动施肥（`cropsnh.apply(..., "fertilizer")`）上限为 `100`，仅触发中档变异表（单亲本扩散固定 `[0]`，多亲本繁殖 `[-2, -1, 0, 1, 2]` 期望为 `0`）；要激活高档纯正向变异表 `[0, 0, 0, 1, 2, 3, 4]` 并拉满 `growth_rate`，需配合 `Crop Manager`（作物管理器）等自动化设施将亲本肥力维持在 `>= 101`（最高 `200`）并同步补水（最高 `200`）。育种期间确认 `Crop Manager` 已关闭自动收割。高肥（`>= 101`）下 `High Fertilizer Spreading Stat Variations` 同样为 `[0, 0, 0, 1, 2, 3, 4]`，因此提纯时优先采用**单株最强成熟亲本 + 1~2 格相邻双杂交架做乒乓蛙跳**（绝不让弱亲本紧贴双杂交架拉低平均值）以实现无稀释纯正向推进；仅在手肥（`50–100`，单亲本扩散固定 `[0]`）阶段才需要多亲本繁殖。
+- **单次 `Lua` 轮询优化**：每个 `minecraft.wait(2)` 周期只调 **1 次** `cropsnh.scan({radius = 8})` 并在本地 Lua 表缓存状态；`cropsnh.plant` 必须传选项表（如 `{crop = "cropsnh:stickyCane", prefer = "best"}` 或 `{item = stack}`），不要把 `Stack` 直接作为第二位置参数传入。
+- **达标安全采种**：目标高属性植株成熟且 `Resistance >= 10`（100% 必掉种）时，使用 `cropsnh.harvest(pos)`（强化铲右键）保株采种并拾取复核背包内已分析种袋的三维。
 - **背包未分析种袋分析法**：`cropsnh.plant(pos, {crop = ...})` 会跳过未分析通用种袋，不会侧信道猜品种。要鉴定背包里的未分析种袋，先用 `cropsnh.plant(pos, {unanalyzed = true})`（或 `{slot = ...}`）种到空单架上，再调用 `cropsnh.scan_lens(pos)`。
 - **必备工具与耗材**：
   - 铺单架/双杂交架：`cropsnh:cropSticks`（单架 1 个，双杂交架 2 个，空单架升级双架 1 个）
@@ -60,9 +64,18 @@ description: CropsNH 2.1.x 作物杂交培育、植物透镜扫描分析、防�
    - `sick_count > 0`：立即对 `filter = "sick"` 格调用 `cropsnh.apply(pos, "cure")` 治病并补肥。
    - `unanalyzed_count > 0`：对每个 `needs_lens == true` 的新苗立即调用 `cropsnh.scan_lens(pos)` 鉴定品种与 `G/Ga/R`。
 5. **筛选、扩繁与保种**：
-   - **命中目标品种或属性更高的新苗**：保留并继续施肥培育；成熟后用 `cropsnh.harvest(pos)`（默认用强化铲多产种子）收获并拾取已分析种袋。
+   - **命中目标品种或属性更高的新苗**：保留并继续培育；当 `Resistance < 10` 时切忌铲起移栽，应在 2×2 格子中让更强子代原地长熟，再淘汰最弱旧亲本并升回双架做**原地无损蛙跳**。
+   - **达标安全采种**：当目标高属性植株成熟且 `Resistance >= 10`（100% 必掉种）时，用 `cropsnh.harvest(pos)`（强化铲右键）保株采种并拾取复核背包内已分析种袋的三维。
    - **杂出无用或低属性新苗**：确认不会误拔唯一亲本后，调用 `cropsnh.uproot(pos)` 拔除（保留单架），再 `cropsnh.place_sticks(pos, {cross = true})` 升回双架并按需补喷 `weed_ex` 继续杂交。
 6. **提纯与杂草安全**：
-   - 提纯高属性时，用两株以上已分析高属性亲本交叉培育，逐步用更高 `G+Ga+R` 的后代替换旧亲本。
+   - 手动施肥上限为 `100`（中档变异表单亲本 `[0]`、多亲本 `[-2,-1,0,1,2]` 期望为 `0`）；提纯高属性时应配合 `Crop Manager` 等自动化设施将亲本肥力维持在 `>= 101`（最高 `200`，并关闭自动收割）以激活高档纯正向变异表 `[0, 0, 0, 1, 2, 3, 4]`。高肥下建议**单株最强成熟亲本 + 1~2 格相邻双杂交架做无稀释乒乓蛙跳**（不放弱亲本拉低平均值）；手肥阶段才需保持双杂交架周围至少有 2 株成熟亲本。
    - 注意品种的 `starts_spreading_weeds_at` 阈值：一般 `Growth` 过高（例如超过 23）会主动向相邻格子扩散杂草，建议将 `Growth` 控制在安全范围以内（或持续维持 `weed_ex` 与高 `Resistance`）。
    - 若某格作物长时间未成长，查看 `cropsnh.inspect(pos)` 的 `failed_requirements`、`water`、`fertilizer`、`light_level`、`can_see_sky` 与 `soil_block` / `sub_soil_block` 逐项排查。
+
+## 常用 minecraft 辅助函数速查
+
+- `minecraft.self()`：查询自身坐标与基础状态（无 `minecraft.pos`）。
+- `minecraft.items()`：读取背包完整物品与已分析种袋三维属性（无 `minecraft.inventory`）。
+- `minecraft.count(item)`：查询耗材余量（如 `cropsnh:cropSticks`）。
+- `minecraft.take(pos, item, count)`：从箱子补取作物架或耗材（无 `minecraft.open` / `minecraft.container`）。
+- `minecraft.entities("item", {radius = 8})` 配合 `minecraft.walk(item.pos)`：拾取地面掉落的种袋与产物（无 `minecraft.pickup`）。

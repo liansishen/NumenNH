@@ -44,6 +44,8 @@ description: ForestryMC 蜜蜂杂交、基因分析、提纯与蜂箱自动化�
 5. **收货与迭代筛选**
    - 定期调用 `forestry.list_bees` 按真实背包槽位筛选公主蜂、雄蜂与未分析个体，避免直接猜测槽位编号。
    - 周期结束后用 `forestry.take_products(pos, {kind = "all"})` 取出新公主蜂、雄蜂与蜂脾。
+   - **及时归档副产物与控制背包膨胀**：杂交阶段如果同时安装了加速框架组合（如 `1×MagicBees:frameOblivion + 2×MagicBees:frameMetabolic`，注意每箱每代各耗 1 耐久并及时补换），产出雄蜂较多时应及时把低阶/歪基因雄蜂存入备用箱子，只留主线亲本与候选种在背包。
+   - **`forestry.species_info` 限制突变数量**：默认每方向最多返回前 15 条突变（附 `total_mutations_to`/`total_mutations_from`）；需要更多时显式传 `{mutation_limit = 50}`。
    - 调用 `forestry.analyze_bee` 鉴定新产公主蜂和精选雄蜂：
      - **杂交阶段**：只要显性或隐性中出现了目标物种基因（哪怕是混血 `A/B`），即保留该公主蜂，并优先搭配含目标基因最多的雄蜂继续回交洗纯（Pure-breeding）。
      - **提纯阶段**：连续与同目标物种纯种雄蜂（`pure_species == true`）交配，直至公主蜂的 `species_id` 与 `secondary_species_id` 均为目标蜂种且关键性状（`speed`、`fertility`、`nocturnal`、`tolerant_flyer`、`cave_dwelling`、`temperature_tolerance`、`humidity_tolerance`）达标。

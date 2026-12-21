@@ -31,6 +31,14 @@ description: 匠魂（Tinkers' Construct）工具真实耐久（InfiTool）读�
 | `tconstruct.pour(pos, [{fluid, wait_done, stop}])` | 启动/停止浇筑口；可传 `fluid` 先切流体并传 `wait_done = true` 等到冷却完成 |
 | `tconstruct.take_casting(pos, [{kind}])` | 取出成品（默认 `kind = "output"` 保留槽 0 铸模；`"cast"` 取铸模；`"all"` 全取） |
 
+| `tconstruct.build_tool(pos, parts)` | 在工具装配台按有效槽位顺序自动装配工具（如青铜镐/手斧） |
+
+## GTNH 2.9.x 实测经验
+
+- **青铜合金并非 1:1 增产**：GTNH 2.9.3 中真实合金配比为 `copper.molten (48 mB) + tin.molten (16 mB) -> bronze.molten (48 mB)`（投料前务必先用 `tconstruct.alloys` 核算）。3 铜 + 1 锡仅产 `432 mB`（不足 504 mB），建议投 6 铜 + 2 锡得到 `864 mB`。
+- **铸模过滤精确匹配**：`tconstruct.casting_recipes({cast = "TConstruct:metalPattern@2"})` 已严格按 `@meta` 匹配（不会误匹配 `@20`/`@21`）。
+- **`tconstruct.smelt` 返回精简摘要**：查看完整 18 槽、排液口与浇筑口明细请调 `tconstruct.inspect_smeltery`。
+
 ## 参数与防超时提醒
 
 - 所有坐标参数必须传单个表 `{x = ..., y = ..., z = ...}`（例如 `minecraft.block({x = 0, y = 4, z = -6})`）。
