@@ -193,7 +193,7 @@ public final class RuntimeState {
     static String renderInventory(BodySnapshot snapshot, NumenPlayer her) {
         TreeMap<String, Integer> totals = new TreeMap<>();
         for (Stacks.Kind kind : Stacks.kinds(snapshot.items())) {
-            totals.merge(StackLabel.of(her, kind.sample()), kind.count(), Integer::sum);
+            totals.merge(StackLabel.compactForInventory(her, kind.sample()), kind.count(), Integer::sum);
         }
         StringBuilder items = new StringBuilder();
         totals.forEach((label, count) -> {
@@ -203,23 +203,15 @@ public final class RuntimeState {
             items.append(text(label)).append(" x").append(count);
         });
         long empty = snapshot.items().stream().filter(Stacks::isEmpty).count();
-        return "<inventory>Everything your body carries right now, totalled across all 36 backpack "
-            + "slots — trust it and do not spend a call to rediscover it. "
-            + "Stacks of one item that differ (a shulker box with contents, another potion) are listed apart, "
-            + "each with what is known about it after its id, as a JSON object (minecraft:shulker_box{\"contents\":{...}}); "
-            + "the entry of that stack in the inventory listing has the same fields. "
-            + "Naming only the item picks the one in your main hand, else the first slot; passing its entry of "
-            + "the inventory listing picks that one. "
-            + "A newer result wins over this."
-            + "\ncarrying=" + (items.length() == 0 ? "nothing" : items)
+        return "<inventory>carrying=" + (items.length() == 0 ? "nothing" : items)
             + "\nempty slots=" + empty + " of " + snapshot.items().size()
-            + "\nholding (already counted above)=main " + describe(her, snapshot.mainHand())
+            + "\nholding=main " + describe(her, snapshot.mainHand())
             + ", off " + describe(her, snapshot.offhand())
             + "</inventory>";
     }
 
     private static String describe(NumenPlayer her, ItemStack stack) {
-        return Stacks.isEmpty(stack) ? "(empty)" : text(StackLabel.of(her, stack));
+        return Stacks.isEmpty(stack) ? "(empty)" : text(StackLabel.compactForInventory(her, stack));
     }
 
     private static String truncate(String s, int max) {

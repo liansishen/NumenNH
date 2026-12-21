@@ -11,7 +11,7 @@ public final class ScriptLimits {
      * 一次运行最多几次 API 调用(嵌套跑的脚本算在一起)。挖一块区域每一圈是"看还剩没有、走过去、挖"几次,两百次够几十圈——
      * 一整块矿脉挖空用不了这么多;再多就是循环条件写错了在空转,该停下让她看一眼。
      */
-    public static final int COMMANDS = 200;
+    public static final int COMMANDS = 500;
 
     /**
      * 一次运行最长多久(墙钟,毫秒):二十分钟,原版的一整天。一段脚本跑过一天,世界早已不是她写它时看到的样子。

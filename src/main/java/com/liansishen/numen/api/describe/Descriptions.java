@@ -35,8 +35,18 @@ public final class Descriptions {
     }
 
     public static List<Describer.Field> declared(Question<? extends Describer<?>> question) {
+        return declaredForNamespace(question, null);
+    }
+
+    public static List<Describer.Field> declaredForNamespace(Question<? extends Describer<?>> question, String namespace) {
         List<Describer.Field> out = new ArrayList<>();
-        question.answerers().values().forEach(describer -> out.addAll(describer.fields()));
+        question.answerers().values().forEach(describer -> {
+            for (Describer.Field field : describer.fields()) {
+                if (namespace == null || field.namespace() == null || field.namespace().equals(namespace)) {
+                    out.add(field);
+                }
+            }
+        });
         return out;
     }
 }

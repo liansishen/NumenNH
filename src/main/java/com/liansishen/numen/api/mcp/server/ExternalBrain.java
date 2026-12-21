@@ -64,9 +64,17 @@ final class ExternalBrain {
                 hands, companion);
     }
 
-    /** 内置大脑读的系统提示(人设、操作核心、API 索引、规矩……)。她没有大脑是失败。 */
+    /**
+     * 纯只读元数据工具（ApiSearch、Skill、Todo、Memory 等）的简洁回执：不取事件队列，不附 {@code <runtime_state>}。
+     */
+    static Body plain(ExternalHands hands, UUID companion, String result) throws Exception {
+        return new Body(List.of(ToolOutcome.modelText(result)), images(hands, companion, result),
+                ToolOutcome.failed(result));
+    }
+
+    /** 面向外接大脑的精简操作指南（不含内置大脑专用的口语/联系人/记忆长文）。 */
     static Body guide(ExternalHands hands, UUID companion) throws Exception {
-        String prompt = await(hands, hands.guide(companion));
+        String prompt = await(hands, hands.externalGuide(companion));
         return prompt == null ? new Body(List.of("this companion has no brain to read the guide of"), List.of(), true)
                 : new Body(List.of(prompt), List.of(), false);
     }

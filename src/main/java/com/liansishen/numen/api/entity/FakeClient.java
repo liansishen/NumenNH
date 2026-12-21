@@ -37,6 +37,7 @@ public final class FakeClient {
     private boolean pendingChunkSync;
     private final ServerMessages messages;
     private Consumer<IChatComponent> commandOutput;
+    private int suppressChatDepth;
     private boolean arrived;
 
     FakeClient(NumenPlayer player) {
@@ -125,12 +126,22 @@ public final class FakeClient {
         }
     }
 
+    /** 抑制触发动作期间服务端发给假人的聊天刷屏（不影响 {@link #runCommand} 捕获）。 */
+    public void runWithSuppressedChat(Runnable action) {
+        this.suppressChatDepth++;
+        try {
+            action.run();
+        } finally {
+            this.suppressChatDepth--;
+        }
+    }
+
     private void heard(IChatComponent content, boolean overlay) {
         if (this.commandOutput != null) {
             this.commandOutput.accept(content);
             return;
         }
-        if (!this.arrived) {
+        if (this.suppressChatDepth > 0 || !this.arrived) {
             return;
         }
         String text = content.getUnformattedText();

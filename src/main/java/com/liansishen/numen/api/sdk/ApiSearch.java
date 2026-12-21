@@ -3,10 +3,13 @@ package com.liansishen.numen.api.sdk;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import com.liansishen.numen.api.script.Modules;
@@ -20,12 +23,25 @@ public final class ApiSearch {
 
     private ApiSearch() {}
 
-    private record Entry(Kind kind, String name, String summary, String detail, Supplier<String> text) {}
+    private record Entry(Kind kind, String name, String summary, String detail,
+        Function<Set<String>, String> selectText,
+        Function<Set<String>, String> compactSelectText) {
+
+        Entry(Kind kind, String name, String summary, String detail, Supplier<String> text) {
+            this(kind, name, summary, detail, emitted -> text.get(), emitted -> text.get());
+        }
+
+        Entry(Kind kind, String name, String summary, String detail,
+            Function<Set<String>, String> text) {
+            this(kind, name, summary, detail, text, text);
+        }
+    }
 
     private enum Kind {
         NAMESPACE,
         LIBRARY,
-        FUNCTION
+        FUNCTION,
+        CLASS
     }
 
     public static String search(String query, int maxResults, UUID companion) {
@@ -38,7 +54,31 @@ public final class ApiSearch {
         if (q.regionMatches(true, 0, SELECT, 0, SELECT.length())) {
             return select(q.substring(SELECT.length()), entries, companion);
         }
+        if (isExactSelection(q, entries)) {
+            return select(q, entries, companion);
+        }
         return keywords(q, maxResults <= 0 ? DEFAULT_RESULTS : Math.min(maxResults, MAX_RESULTS), entries, companion);
+    }
+
+    private static boolean isExactSelection(String query, List<Entry> entries) {
+        ScriptEngine engine = ScriptEngine.IN_USE;
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (Entry e : entries) {
+            known.add(e.name().toLowerCase(Locale.ROOT));
+            known.add(engine.pathName(e.name()).toLowerCase(Locale.ROOT));
+        }
+        int parts = 0;
+        for (String raw : query.split(",")) {
+            String name = raw.strip();
+            if (name.isEmpty()) {
+                continue;
+            }
+            if (!known.contains(name.toLowerCase(Locale.ROOT))) {
+                return false;
+            }
+            parts++;
+        }
+        return parts > 0;
     }
 
     private static String select(String names, List<Entry> entries, UUID companion) {
@@ -50,6 +90,7 @@ public final class ApiSearch {
         }
         List<String> texts = new ArrayList<>();
         List<String> unknown = new ArrayList<>();
+        Set<String> emittedClasses = new LinkedHashSet<>();
         for (String raw : names.split(",")) {
             String name = raw.strip();
             if (name.isEmpty()) {
@@ -62,8 +103,11 @@ public final class ApiSearch {
             }
             if (found == null) {
                 unknown.add(name);
-            } else if (!texts.contains(found.text().get())) {
-                texts.add(found.text().get());
+            } else {
+                String rendered = found.selectText().apply(emittedClasses);
+                if (!rendered.isEmpty() && !texts.contains(rendered)) {
+                    texts.add(rendered);
+                }
             }
         }
         if (texts.isEmpty()) {
@@ -106,8 +150,12 @@ public final class ApiSearch {
             Comparator.<Scored>comparingInt(h -> -h.score()).thenComparing(h -> h.entry().kind())
                 .thenComparing(h -> h.entry().name()));
         List<String> texts = new ArrayList<>();
+        Set<String> emittedClasses = new LinkedHashSet<>();
         for (Scored hit : hits.subList(0, Math.min(max, hits.size()))) {
-            texts.add(hit.entry().text().get());
+            String rendered = hit.entry().compactSelectText().apply(emittedClasses);
+            if (!rendered.isEmpty()) {
+                texts.add(rendered);
+            }
         }
         if (hits.size() > max) {
             texts.add(
@@ -153,7 +201,8 @@ public final class ApiSearch {
                     namespace,
                     guide == null ? "" : firstLine(guide),
                     guide == null ? "" : guide,
-                    () -> ApiDocs.namespace(namespace, written, modules)));
+                    emitted -> ApiDocs.namespace(namespace, written, modules),
+                    emitted -> ApiDocs.namespaceTable(namespace, written, modules)));
             List<String> libraries = new ArrayList<>();
             ApiRegistry.librariesIn(namespace).forEach(l -> libraries.add(l.fullName()));
             modules.all().keySet().stream().filter(n -> n.startsWith(namespace + ".") && !libraries.contains(n))
@@ -169,7 +218,7 @@ public final class ApiSearch {
                         library,
                         summary,
                         "",
-                        () -> ApiDocs.library(library, written, modules, true)));
+                        emitted -> ApiDocs.library(library, written, modules, true, emitted)));
             }
             for (ApiFunction fn : ApiRegistry.functionsIn(namespace)) {
                 out.add(
@@ -178,7 +227,7 @@ public final class ApiSearch {
                         fn.fullName(),
                         fn.summary(),
                         detail(fn),
-                        () -> ApiDocs.function(fn, modules)));
+                        emitted -> ApiDocs.function(fn, modules, emitted)));
             }
             for (ApiRegistry.Library library : ApiRegistry.librariesIn(namespace)) {
                 for (ApiFunction fn : library.functions()) {
@@ -188,7 +237,7 @@ public final class ApiSearch {
                             fn.fullName(),
                             fn.summary(),
                             detail(fn),
-                            () -> ApiDocs.function(fn, modules)));
+                            emitted -> ApiDocs.function(fn, modules, emitted)));
                 }
             }
         }
@@ -200,6 +249,15 @@ public final class ApiSearch {
                     ScriptEngine.IN_USE.summaryOf(fn.defined()),
                     String.join(" ", fn.defined().doc()),
                     () -> ApiDocs.written(fn))));
+        LuaCodecs.classes().forEach(
+            (name, cls) -> out.add(
+                new Entry(
+                    Kind.CLASS,
+                    name,
+                    cls.doc() == null ? "" : cls.doc(),
+                    cls.fields().stream().map(f -> f.name() + " " + (f.doc() == null ? "" : f.doc()))
+                        .reduce("", (a, b) -> a + " " + b),
+                    emitted -> ApiDocs.classDoc(name, modules, emitted))));
         return out;
     }
 

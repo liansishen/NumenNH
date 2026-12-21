@@ -20,7 +20,12 @@ import com.liansishen.numen.script.ScriptType;
  */
 public final class Describer<T> {
 
-    public record Field(String name, ScriptType type, String doc) {}
+    public record Field(String name, ScriptType type, String doc, String namespace) {
+
+        public Field(String name, ScriptType type, String doc) {
+            this(name, type, doc, null);
+        }
+    }
 
     @FunctionalInterface
     public interface Reader<T, R extends Record> {
@@ -49,7 +54,7 @@ public final class Describer<T> {
         LuaCodecs.RecordFields<R> declared = LuaCodecs.fieldsOf(fields, namespace);
         List<Field> list = new ArrayList<>();
         for (ScriptType.Field f : declared.declared()) {
-            list.add(new Field(f.name(), f.type(), f.doc()));
+            list.add(new Field(f.name(), f.type(), f.doc(), namespace));
         }
         return new Describer<>(list, false, (her, target) -> {
             R said = reader.read(her, target);

@@ -33,6 +33,11 @@ public interface ExternalHands {
      */
     CompletableFuture<String> guide(UUID companion);
 
+    /** 面向外接大脑的精简指南（默认回退到 {@link #guide}，便于桩实现兼容）。 */
+    default CompletableFuture<String> externalGuide(UUID companion) {
+        return guide(companion);
+    }
+
     /** 主人名下此刻在世界里、大脑坐着座位的同伴。 */
     CompletableFuture<List<Companion>> companions();
 

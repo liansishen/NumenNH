@@ -81,6 +81,11 @@ public final class ApiDocs {
     }
 
     static String library(String name, Map<String, Written> written, Modules modules, boolean sharedClasses) {
+        return library(name, written, modules, sharedClasses, null);
+    }
+
+    static String library(String name, Map<String, Written> written, Modules modules, boolean sharedClasses,
+        Set<String> emittedClasses) {
         ScriptEngine engine = ScriptEngine.IN_USE;
         ApiRegistry.Library host = ApiRegistry.library(name);
         List<String> lines = new ArrayList<>();
@@ -100,12 +105,34 @@ public final class ApiDocs {
         Modules.Module module = modules.get(name);
         String summary = host != null ? host.summary()
             : module == null || module.summary() == null ? "" : module.summary();
-        return engine.tableText(name, summary, lines) + classes(named, modules, sharedClasses);
+        String ns = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;
+        return engine.tableText(name, summary, lines) + classes(named, modules, sharedClasses, ns, emittedClasses);
     }
 
     static String function(ApiFunction fn, Modules modules) {
+        return function(fn, modules, null);
+    }
+
+    static String function(ApiFunction fn, Modules modules, Set<String> emittedClasses) {
         FunctionDoc doc = doc(fn);
-        return ScriptEngine.IN_USE.functionText(doc) + classes(named(doc), modules, true);
+        String full = fn.fullName();
+        String ns = full.contains(".") ? full.substring(0, full.indexOf('.')) : null;
+        return ScriptEngine.IN_USE.functionText(doc) + classes(named(doc), modules, true, ns, emittedClasses);
+    }
+
+    static String classDoc(String name, Modules modules) {
+        return classDoc(name, modules, null);
+    }
+
+    static String classDoc(String name, Modules modules, Set<String> emittedClasses) {
+        if (emittedClasses != null) {
+            String key = LuaCodecs.SHARED.contains(name) ? name + "@*" : name;
+            if (!emittedClasses.add(key)) {
+                return "";
+            }
+        }
+        ScriptType.Class c = LuaCodecs.classNamed(name);
+        return c == null ? "" : classText(c, modules);
     }
 
     static String written(Written fn) {
@@ -164,12 +191,32 @@ public final class ApiDocs {
             fn.seeAlso());
     }
 
-    private static String classes(Set<String> named, Modules modules, boolean sharedClasses) {
+    private static String classes(Set<String> named, Modules modules, boolean sharedClasses,
+        String contextNamespace, Set<String> emittedClasses) {
         StringBuilder sb = new StringBuilder();
         Set<String> shared = sharedClasses ? Set.of() : sharedWithTheirs();
         for (String name : named) {
-            ScriptType.Class c = LuaCodecs.classNamed(name);
-            if (c != null && !shared.contains(name)) {
+            if (contextNamespace != null && "Pos".equals(name)) {
+                if (!shared.contains(name) && (emittedClasses == null || emittedClasses.add("Pos"))) {
+                    sb.append("\n\n").append(ScriptEngine.IN_USE.comment("Pos = {x: number, y: number, z: number}"));
+                }
+                continue;
+            }
+            if (shared.contains(name)) {
+                continue;
+            }
+            if (emittedClasses != null) {
+                if (LuaCodecs.SHARED.contains(name)) {
+                    String scopedKey = name + "@" + (contextNamespace == null ? "*" : contextNamespace);
+                    if (emittedClasses.contains(name + "@*") || !emittedClasses.add(scopedKey)) {
+                        continue;
+                    }
+                } else if (!emittedClasses.add(name)) {
+                    continue;
+                }
+            }
+            ScriptType.Class c = LuaCodecs.classNamed(name, contextNamespace);
+            if (c != null) {
                 sb.append("\n\n").append(classText(c, modules));
             }
         }

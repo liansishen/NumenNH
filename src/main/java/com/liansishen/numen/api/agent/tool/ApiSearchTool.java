@@ -74,14 +74,13 @@ public final class ApiSearchTool implements NumenTool {
             call.complete(ToolOutcome.failure(bad.getMessage()));
             return;
         }
-        JsonElement query = args.get(QUERY);
-        if (query == null || !query.isJsonPrimitive() || query.getAsString().isBlank()) {
+        String queryText = extractQuery(args);
+        if (queryText == null || queryText.isBlank()) {
             call.complete(ToolOutcome.failure("argument '" + QUERY + "' is missing: the names to select or the keywords"));
             return;
         }
-        JsonElement max = args.get(MAX_RESULTS);
-        int maxResults = max == null || max.isJsonNull() ? 0 : max.getAsInt();
-        call.ctx().searchApi(query.getAsString(), maxResults).whenComplete((text, failed) -> {
+        int maxResults = extractMaxResults(args);
+        call.ctx().searchApi(queryText, maxResults).whenComplete((text, failed) -> {
             if (failed == null) {
                 call.complete(ToolOutcome.success(text));
             } else {
@@ -90,5 +89,43 @@ public final class ApiSearchTool implements NumenTool {
                 call.complete(ToolOutcome.failure(cause.getMessage()));
             }
         });
+    }
+
+    private static String extractQuery(JsonObject args) {
+        JsonElement query = args.get(QUERY);
+        if (query != null && query.isJsonPrimitive() && !query.getAsString().isBlank()) {
+            return query.getAsString();
+        }
+        JsonElement select = args.get("select");
+        if (select != null && !select.isJsonNull()) {
+            if (select.isJsonPrimitive() && !select.getAsString().isBlank()) {
+                String raw = select.getAsString().strip();
+                return raw.regionMatches(true, 0, "select:", 0, 7) ? raw : "select:" + raw;
+            }
+            if (select.isJsonArray()) {
+                java.util.List<String> names = new java.util.ArrayList<>();
+                for (JsonElement el : select.getAsJsonArray()) {
+                    if (el != null && el.isJsonPrimitive() && !el.getAsString().isBlank()) {
+                        names.add(el.getAsString().strip());
+                    }
+                }
+                if (!names.isEmpty()) {
+                    return "select:" + String.join(",", names);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int extractMaxResults(JsonObject args) {
+        JsonElement max = args.get(MAX_RESULTS);
+        if (max != null && !max.isJsonNull() && max.isJsonPrimitive()) {
+            return max.getAsInt();
+        }
+        JsonElement limit = args.get("limit");
+        if (limit != null && !limit.isJsonNull() && limit.isJsonPrimitive()) {
+            return limit.getAsInt();
+        }
+        return 0;
     }
 }

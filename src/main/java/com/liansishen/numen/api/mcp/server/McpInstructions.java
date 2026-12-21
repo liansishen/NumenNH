@@ -26,33 +26,27 @@ final class McpInstructions {
                 server you are the brain of one (or several) of them: while you are connected its built-in AI stands \
                 aside, and even the owner's in-game chat reaches you (via get_events) instead of it.
 
-                Start here: call guide(companion) once and keep what it returns. It is the very text the companion's own \
-                brain starts every request with: how it acts, speaks and keeps memories, its persona, its skills, the \
-                namespaces of its Lua API and its instincts. Where it says "you", it means the companion, and so it means \
-                you.
+                Start here: call %s(skill="<name>") to load the relevant mod workflow skill (e.g. tconstruct-guide, cropsnh-breeding, \
+                forestry-beekeeping, thaumcraft-basics, thaumcraft-research-and-infusion, gt5u-automation, nei-recipes), \
+                and call guide once if you need the concise index of skills and rules. Then look up exact signatures \
+                with %s("ns.fn") (or comma-separated names; full namespace guide with "select:<ns>", full class fields \
+                with "select:Stack").
 
-                How this server carries that guide:
-                - Tools: list_companions says who you can drive (create_companion summons one by name, delete_companion \
-                dismisses one for good). Every other tool takes a 'companion' argument (name or id), so each call targets \
-                one body; you can drive several in parallel, and there is no take-control step.
-                - Acting: the one tool for acting is %s, a program that calls the companion's API; its receipt is what the \
-                guide calls the program's receipt. The %s tool loads one of the companion's skills, the %s tool writes \
-                down your plan, the %s tool keeps the companion's own memories (recall with no name lists them), and \
-                the %s tool reads the documentation of the Lua API.
-                - What the built-in brain gets at the end of every request you get at the end of every program receipt \
-                and every get_events result: the companion's <runtime_state> (what it is doing, what it carries, its \
-                state such as health and effects, what is around it), as it is at that moment.
-                - Events and the owner's words: call get_events(companion); it returns as soon as there is news and \
-                otherwise waits up to %d seconds, so call it again to keep waiting. Events that arrive while you run \
-                programs come back with the program's receipt, after the receipt text. The owner speaking to the \
-                companion arrives as a <query>.
-                - Speaking: where the guide has the companion say or reply, call say(companion, text); the words appear \
-                in-game as its chat line, speech bubble and voice. Plain text you return to your own client is not heard \
-                in the game.
-                - Permission: your programs go through the same permission layer as the companion's own. When it needs \
-                the owner's approval the owner is asked (not you), and the answer arrives as the program's outcome.
-                - Keep your own conversation history; the game stores none for you, and events queue up until you take \
-                them.""".formatted(ScriptEngine.IN_USE.toolName(), SkillTool.NAME, TodoTool.NAME, MemoryTool.NAME,
-                ApiSearchTool.NAME, ExternalBrain.MAX_WAIT_SECONDS);
+                How this server works:
+                - Tools: list_companions lists live companions (create_companion / delete_companion manage them). \
+                Every other tool accepts 'companion' (name or id); when only one companion is live, 'companion' may be \
+                omitted (and guide / %s / %s always allow omitting it).
+                - Acting: %s runs a program calling the companion's API ('description' is optional). %s loads skills, \
+                %s manages your plan, %s keeps memories, and %s reads API docs.
+                - State: <runtime_state> (compact <inventory>, state, nearby) is appended to action/perception calls \
+                (%s, Look) and get_events — not to read-only metadata calls (%s, %s, %s, %s). For full bee/seed/wand \
+                NBT and traits, call minecraft.items() or the mod's inspect/list API.
+                - Events: get_events waits up to %d seconds (or returns immediately on news); events during programs \
+                arrive with the receipt. Speak in-game with say(companion, text).
+                - Permissions go through the owner's approval layer. Keep your own conversation history.""".formatted(
+                SkillTool.NAME, ApiSearchTool.NAME, ApiSearchTool.NAME, SkillTool.NAME,
+                ScriptEngine.IN_USE.toolName(), SkillTool.NAME, TodoTool.NAME, MemoryTool.NAME, ApiSearchTool.NAME,
+                ScriptEngine.IN_USE.toolName(), ApiSearchTool.NAME, SkillTool.NAME, TodoTool.NAME, MemoryTool.NAME,
+                ExternalBrain.MAX_WAIT_SECONDS);
     }
 }

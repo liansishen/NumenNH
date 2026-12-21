@@ -61,7 +61,7 @@ public final class SkillTool implements NumenTool {
     /** 读的是哪个技能(与附属文件)。 */
     @Override
     public String summary(JsonObject args) {
-        String name = text(args, "skill");
+        String name = skillName(args);
         String file = text(args, "file");
         return name == null ? "" : file == null ? name : name + " " + file;
     }
@@ -76,7 +76,7 @@ public final class SkillTool implements NumenTool {
             call.complete(ToolOutcome.failure(bad.getMessage()));
             return;
         }
-        String name = text(args, "skill");
+        String name = skillName(args);
         if (name == null) {
             call.complete(ToolOutcome.failure("argument 'skill' is missing: the skill's name"));
             return;
@@ -103,8 +103,17 @@ public final class SkillTool implements NumenTool {
         call.complete(new Listing(List.of(shown.split("\n", -1))).page(wanted));
     }
 
+    private static String skillName(JsonObject args) {
+        String primary = text(args, "skill");
+        if (primary != null && !primary.isBlank()) {
+            return primary;
+        }
+        String alias = text(args, "name");
+        return alias != null && !alias.isBlank() ? alias : null;
+    }
+
     private static String text(JsonObject args, String key) {
         JsonElement value = args.get(key);
-        return value == null || value.isJsonNull() ? null : value.getAsString();
+        return value != null && value.isJsonPrimitive() ? value.getAsString() : null;
     }
 }

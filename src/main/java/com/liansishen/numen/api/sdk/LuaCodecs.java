@@ -155,25 +155,38 @@ public final class LuaCodecs {
 
     public static synchronized Map<String, ScriptType.Class> classes() {
         Map<String, ScriptType.Class> out = new TreeMap<>();
-        CLASSES.forEach((name, c) -> out.put(name, shown(c)));
+        CLASSES.forEach((name, c) -> out.put(name, shown(c, null)));
         return Map.copyOf(out);
     }
 
     public static synchronized ScriptType.Class classNamed(String name) {
-        ScriptType.Class c = CLASSES.get(name);
-        return c == null ? null : shown(c);
+        return classNamed(name, null);
     }
 
-    private static ScriptType.Class shown(ScriptType.Class c) {
+    public static synchronized ScriptType.Class classNamed(String name, String contextNamespace) {
+        ScriptType.Class c = CLASSES.get(name);
+        return c == null ? null : shown(c, contextNamespace);
+    }
+
+    private static ScriptType.Class shown(ScriptType.Class c, String contextNamespace) {
         Subject asked = ASKED.get(c.name());
         if (asked == null) {
             return c;
         }
+        List<Describer.Field> allFields = Descriptions.declared(asked.question());
+        List<Describer.Field> selected = contextNamespace == null
+            ? allFields
+            : Descriptions.declaredForNamespace(asked.question(), contextNamespace);
         List<ScriptType.Field> fields = new ArrayList<>(c.fields());
-        for (Describer.Field field : Descriptions.declared(asked.question())) {
+        for (Describer.Field field : selected) {
             fields.add(ScriptType.optional(field.name(), field.type(), field.doc()));
         }
-        return new ScriptType.Class(c.name(), c.doc(), c.parent(), fields, c.items(), c.home());
+        String doc = c.doc();
+        if (contextNamespace != null && selected.size() < allFields.size()) {
+            String note = "(Other mod fields omitted; call ApiSearch(\"select:" + c.name() + "\") for all.)";
+            doc = (doc == null || doc.isBlank()) ? note : doc + " " + note;
+        }
+        return new ScriptType.Class(c.name(), doc, c.parent(), fields, c.items(), c.home());
     }
 
     public static <R extends Record> RecordFields<R> fieldsOf(Class<R> type, String namespace) {

@@ -120,6 +120,14 @@ public final class LoopHands implements ExternalHands {
     }
 
     @Override
+    public CompletableFuture<String> externalGuide(UUID companion) {
+        return onMain(() -> {
+            LoopHost host = brains.get(companion);
+            return host == null ? null : host.externalGuide();
+        });
+    }
+
+    @Override
     public CompletableFuture<List<Companion>> companions() {
         return onMain(() -> roster.get().stream().filter(c -> brains.get(c.uuid()) != null).toList());
     }

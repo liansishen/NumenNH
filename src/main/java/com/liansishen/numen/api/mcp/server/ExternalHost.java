@@ -1,6 +1,10 @@
 package com.liansishen.numen.api.mcp.server;
 
+import com.liansishen.numen.api.agent.tool.ApiSearchTool;
+import com.liansishen.numen.api.agent.tool.MemoryTool;
 import com.liansishen.numen.api.agent.tool.NumenTool;
+import com.liansishen.numen.api.agent.tool.SkillTool;
+import com.liansishen.numen.api.agent.tool.TodoTool;
 import com.liansishen.numen.api.agent.tool.ToolHints;
 import com.liansishen.numen.api.permission.ConsentAnswer;
 import com.liansishen.numen.mcp.server.McpHost;
@@ -116,10 +120,9 @@ public final class ExternalHost implements McpHost {
                         + "with the program's receipt.",
                 getEventsSchema()));
         tools.add(def("guide", GUIDE,
-                "Read the guide the companion's own brain starts every request with: its persona, how its body gets "
-                        + "things done, the API index, its skills, its instincts and the rules for notes and for speaking. "
-                        + "Read it once, before you begin, and keep it; it is long.",
-                objectSchema("companion", true)));
+                "Read the concise external MCP guide: workflow tips, Lua sandbox limits, available Skill names, "
+                        + "Lua API namespaces, and instincts.",
+                objectSchema("companion", false)));
         tools.add(def("say", SAY,
                 "Speak as the companion: the text appears in-game as its chat line, speech bubble, and voice "
                         + "(if one is bound). Use it to answer the owner's <query> events and to narrate what "
@@ -131,7 +134,8 @@ public final class ExternalHost implements McpHost {
         ExternalBrain.await(hands, hands.tools()).stream()
                 .sorted(Comparator.comparing(NumenTool::name))
                 .forEach(tool -> tools.add(def(tool.name(), tool.hints(), tool.description(),
-                        withCompanion(tool.parameterSchema()))));
+                        withCompanion(tool.parameterSchema(),
+                                !ApiSearchTool.NAME.equals(tool.name()) && !SkillTool.NAME.equals(tool.name())))));
         return tools;
     }
 
@@ -223,8 +227,8 @@ public final class ExternalHost implements McpHost {
         return schema;
     }
 
-    /** A Numen API tool's own schema, with a required {@code companion} argument injected. */
-    private JsonObject withCompanion(Map<String, Object> parameterSchema) {
+    /** A Numen API tool's own schema, with a {@code companion} argument injected. */
+    private JsonObject withCompanion(Map<String, Object> parameterSchema, boolean requireCompanion) {
         JsonObject schema = parameterSchema == null
                 ? new JsonObject()
                 : gson.toJsonTree(parameterSchema).getAsJsonObject();
@@ -235,9 +239,11 @@ public final class ExternalHost implements McpHost {
         schema.add("properties", props);
         JsonArray required = schema.has("required") && schema.get("required").isJsonArray()
                 ? schema.getAsJsonArray("required") : new JsonArray();
-        boolean has = false;
-        for (JsonElement e : required) if ("companion".equals(e.getAsString())) has = true;
-        if (!has) required.add("companion");
+        if (requireCompanion) {
+            boolean has = false;
+            for (JsonElement e : required) if ("companion".equals(e.getAsString())) has = true;
+            if (!has) required.add("companion");
+        }
         schema.add("required", required);
         return schema;
     }
@@ -333,6 +339,7 @@ public final class ExternalHost implements McpHost {
             for (ExternalHands.Companion c : list) {
                 sb.append("- ").append(c.name()).append("  (id: ").append(c.uuid()).append(")\n");
             }
+            sb.append("(Tip: call Skill(skill=\"...\") for mod workflows, guide for the index, ApiSearch(\"ns.fn\") for exact signatures, and Lua to act.)");
             return text(sb.toString().stripTrailing(), false);
         }
 
@@ -413,9 +420,9 @@ public final class ExternalHost implements McpHost {
         }
 
         Result guide() throws Exception {
-            UUID companion = resolve();
+            UUID companion = resolve(true);
             if (companion == null) {
-                return text("guide needs a 'companion' argument (a name or id from list_companions)", true);
+                return text("guide needs a live companion (call list_companions)", true);
             }
             return body(ExternalBrain.guide(hands, companion));
         }
@@ -433,9 +440,13 @@ public final class ExternalHost implements McpHost {
             return text(ok ? "said" : "could not say — is the companion live?", !ok);
         }
 
-        /** 跑她的一个工具(程序、技能、计划、札记……),回执见 {@link ExternalBrain#afterProgram}。 */
+        /** 跑她的一个工具(程序、技能、计划、札记……),只读元数据工具省略 {@code <runtime_state>}。 */
         Result invoke(String toolName) throws Exception {
-            UUID companion = resolve();
+            boolean metadataTool = ApiSearchTool.NAME.equals(toolName)
+                    || SkillTool.NAME.equals(toolName)
+                    || TodoTool.NAME.equals(toolName)
+                    || MemoryTool.NAME.equals(toolName);
+            UUID companion = resolve(ApiSearchTool.NAME.equals(toolName) || SkillTool.NAME.equals(toolName));
             if (companion == null) {
                 return text("this tool needs a 'companion' argument (a name or id from list_companions)", true);
             }
@@ -444,7 +455,9 @@ public final class ExternalHost implements McpHost {
             java.util.concurrent.CompletableFuture<String> running = hands.invoke(companion, toolName, toolArgs.toString());
             // 工具在游戏里跑(程序一步步等主线程执行):收尾才到
             String result = running.get(timeoutSeconds, TimeUnit.SECONDS);
-            return body(ExternalBrain.afterProgram(hands, companion, result));
+            return body(metadataTool
+                    ? ExternalBrain.plain(hands, companion, result)
+                    : ExternalBrain.afterProgram(hands, companion, result));
         }
 
         private Result body(ExternalBrain.Body body) {
@@ -463,11 +476,20 @@ public final class ExternalHost implements McpHost {
             return args.has(key) && !args.get(key).isJsonNull() ? args.get(key).getAsString() : "";
         }
 
-        /** 把 {@code companion} 参数(名字或 UUID)解析成这张令牌管得着的、活着的同伴;没有是 null。 */
+        /** 把 {@code companion} 参数(名字或 UUID)解析成这张令牌管得着的、活着的同伴;缺失时单同伴自动回退,文档工具可任选首个。 */
         private UUID resolve() throws Exception {
+            return resolve(false);
+        }
+
+        private UUID resolve(boolean fallbackAnyVisible) throws Exception {
             String raw = string("companion").trim();
-            if (raw.isEmpty()) return null;
             List<ExternalHands.Companion> list = visible();
+            if (raw.isEmpty()) {
+                if (list.size() == 1 || (fallbackAnyVisible && !list.isEmpty())) {
+                    return found(list.get(0));
+                }
+                return null;
+            }
             for (ExternalHands.Companion c : list) {
                 if (c.uuid().toString().equalsIgnoreCase(raw)) return found(c);
             }

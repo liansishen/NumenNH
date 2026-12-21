@@ -95,9 +95,8 @@ public final class ScriptTool implements NumenTool {
     public Map<String, Object> parameterSchema() {
         return Schema.object()
                 .string(CODE, "The program.")
-                .string(DESCRIPTION, "A clear, concise line, in active voice, saying what this program does, a few "
-                        + "words: \"Mine the iron vein to the east\". Your owner reads it on the panel; write it in "
-                        + "the language you speak with them (see # Speaking in the system prompt).")
+                .optionalString(DESCRIPTION, "A clear, concise line, in active voice, saying what this program does, a few "
+                        + "words: \"Mine the iron vein to the east\". Optional; defaults to the first comment/line of code.")
                 .optionalBool(RUN_IN_BACKGROUND, "Set to true to run the program in the background: the call returns at "
                         + "once and its receipt arrives later as a program_ended event. Default false.")
                 .build();
@@ -135,8 +134,40 @@ public final class ScriptTool implements NumenTool {
                         + DESCRIPTION + ", " + RUN_IN_BACKGROUND);
             }
         }
-        return new Program(text(args, CODE, "the program, as a string"),
-                text(args, DESCRIPTION, "what the program does, in a few words"), background(args));
+        String code = text(args, CODE, "the program, as a string");
+        return new Program(code, optionalDescription(args, code), background(args));
+    }
+
+    private static String optionalDescription(JsonObject args, String code) {
+        JsonElement value = args.get(DESCRIPTION);
+        if (value == null || value.isJsonNull()) {
+            return fallbackDescription(code);
+        }
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("argument '" + DESCRIPTION + "' must be a string");
+        }
+        String desc = value.getAsString().strip();
+        return desc.isEmpty() ? fallbackDescription(code) : desc;
+    }
+
+    private static String fallbackDescription(String code) {
+        if (code == null || code.isBlank()) {
+            return "lua";
+        }
+        for (String line : code.split("\\r?\\n")) {
+            String trimmed = line.strip();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (trimmed.startsWith("--")) {
+                trimmed = trimmed.substring(2).strip();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+            }
+            return trimmed.length() <= 60 ? trimmed : trimmed.substring(0, 60);
+        }
+        return "lua";
     }
 
     private static boolean background(JsonObject args) {

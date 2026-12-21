@@ -4,6 +4,7 @@ import com.liansishen.numen.api.agent.prompt.NumenPrompts;
 import com.liansishen.numen.api.seat.Catalog;
 import com.liansishen.numen.api.task.reflex.ReflexRegistry;
 import com.liansishen.numen.script.ScriptEngine;
+import com.liansishen.numen.script.ScriptLimits;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +40,37 @@ public final class SystemPromptComposer {
         if (!catalog.namespaces().isEmpty()) {
             sections.add("Lua API: " + String.join(", ", catalog.namespaces()) + ". Read one with " + ScriptEngine.DOCS_TOOL
                     + " before you use it.");
+        }
+        String instincts = ReflexRegistry.overview(catalog.instincts());
+        if (!instincts.isEmpty()) {
+            sections.add(instincts);
+        }
+        return String.join("\n\n", sections);
+    }
+
+    /**
+     * 面向外部 MCP 编排代理的精简操作指南（省去内置大脑专用的口语/记忆/联系人长文，避免客户端落盘）。
+     */
+    public static String composeExternal(String personaText, Catalog catalog, String skillList) {
+        List<String> sections = new ArrayList<>();
+        sections.add("""
+                # External MCP Guide
+                - Workflow: for mod tasks, call `Skill(skill="...")` first to load the matching mod workflow guide, then query exact signatures with `%s("ns.fn")` (or comma-separated names; full mod guide via `select:<ns>`, full class fields via `select:Stack`/`select:Block`).
+                - Execution: drive the companion with `%s` (up to %d API calls per run). Keep long polling loops in 60-80s chunks and return concise summaries.
+                - Arguments: positions are tables `{x = ..., y = ..., z = ...}`; item refs accept `"mod:item@meta"`, `"mod:item:meta"`, or an entry from `minecraft.items()`.
+                - Inventory: `<inventory>` shows compact summaries (bees, seeds, wands, no scan aspect lists). Call `minecraft.items()` or the mod's list/inspect API for full NBT/traits.
+                - Read-only metadata tools (`%s`, `Skill`, `Todo`, `Memory`) omit `<runtime_state>` to keep responses small. If only one companion is live, `companion` may be omitted (and `guide` / `%s` / `Skill` always allow omitting it)."""
+                .formatted(
+                    ScriptEngine.DOCS_TOOL,
+                    ScriptEngine.IN_USE.toolName(),
+                    ScriptLimits.COMMANDS,
+                    ScriptEngine.DOCS_TOOL,
+                    ScriptEngine.DOCS_TOOL));
+        if (!skillList.isEmpty()) {
+            sections.add(skillList);
+        }
+        if (!catalog.namespaces().isEmpty()) {
+            sections.add("Lua API: " + String.join(", ", catalog.namespaces()) + ".");
         }
         String instincts = ReflexRegistry.overview(catalog.instincts());
         if (!instincts.isEmpty()) {
